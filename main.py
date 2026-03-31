@@ -14,14 +14,16 @@ headers = {
 
 for kw in keywords:
     results = []
-    # 3. 抽換參數
+    print(f"正在抓取關鍵字: {kw}...")
+
+    # --- 第一頁：先抓一次，確認總筆數 ---
     params = {
         'Country': 'TW',
         'WebCode': 'B2B',
         'GoDateStart': '2026-03-31',
         'GoDateEnd': '2029-03-31',
         'TravelType': '0',
-        'NormGroup': kw, # 這裡就是你的關鍵字
+        'NormGroup': kw,
         'Culture': 'zh-tw',
         'Currency': 'TWD',
         'Page': '1',
@@ -29,45 +31,35 @@ for kw in keywords:
         'IsSold': 'true'
     }
 
-    print(f"正在抓取關鍵字: {kw}...")
     response = requests.get(base_url, params=params, headers=headers)
-    
-    if response.status_code == 200:
-        # 成功抓回 HTML，進入解析階段
-        soup = BeautifulSoup(response.text, 'html.parser')
-        # 1. 找到所有產品區塊 (跳過第一個標題列，通常標題列 class 會包含 cd_title)
-        # 我們找 class 包含 cd_wrap 但不包含 cd_title 的 div
+    if response.status_code != 200:
+        print(f"  請求失敗 (HTTP {response.status_code})，跳過此關鍵字")
+        continue
+
+    soup = BeautifulSoup(response.text, 'html.parser')
+
+    # 從 pg_list 的 data-totalcount 屬性計算總頁數（每頁 10 筆）
+    pg_list = soup.select_one('.pg_list')
+    total_count = int(pg_list['data-totalcount']) if pg_list and pg_list.get('data-totalcount') else 0
+    per_page = 10
+    total_pages = max(1, -(-total_count // per_page))  # 無條件進位除法
+    print(f"  共 {total_count} 筆資料，分 {total_pages} 頁爬取")
+
+    # --- 逐頁爬取 ---
+    def parse_page(soup):
+        """解析單頁的所有行程，回傳 list of dict"""
+        page_results = []
         items = soup.find_all('div', class_='cd_wrap')
-
-        if not items:
-                # 沒抓到行程區塊，可能是沒有資料了，退出換下個關鍵字
-                break
-
         for item in items:
-            # 檢查是否為資料列（排除標題列）
             if "cd_title" in item.get('class', []):
                 continue
-
             try:
-                # A. 抓取標題 (在 class="title" 的 div 裡)
-                title = item.select_one('.title_wrap .title').text.strip()
-
-                # B. 抓取日期 (在 class="day" 的 div 裡，把多個 span 合併)
-                # 我們只想要日期部分，可以用 join 把裡面的文字串起來
+                title    = item.select_one('.title_wrap .title').text.strip()
                 day_info = item.select_one('.info .day').get_text(strip=True)
-                
-                # E. 抓取航空公司 (在 class="flight_m" 的區塊裡)
-                # 有些橫列可能沒有航空公司的標籤，我們需要做空值檢查 (if flight_elem)
                 flight_elem = item.select_one('.flight_m')
-                flight = flight_elem.get_text(strip=True) if flight_elem else "未知航空"
-
-                # C. 抓取可賣席次
-                # 邏輯：先找到文字是 "可賣" 的 span，再找它旁邊的 span
+                flight   = flight_elem.get_text(strip=True) if flight_elem else "未知航空"
                 available_span = item.find('span', string='可賣')
                 can_sell = available_span.find_next_sibling('span').text if available_span else "0"
-
-                # D. 抓取同業價 (在 class="price" 且標題為 "同業價" 的區塊)
-                # 一個項目中可能有多個 price 區塊，我們需要尋找 title 包含「同業價」的那個
                 price = "N/A"
                 for p_div in item.select('.price'):
                     p_title = p_div.select_one('.title')
@@ -76,24 +68,41 @@ for kw in keywords:
                         if price_span:
                             price = price_span.text.strip()
                         break
-
-                results.append({
+                page_results.append({
                     "標題": title,
                     "日期": day_info,
                     "航空": flight,
                     "可賣席次": can_sell,
                     "同業價格": price
                 })
-
             except Exception as e:
-                # 預防某些欄位缺失導致報錯
-                print(f"解析某一列時出錯: {e}")
+                print(f"  解析某一列時出錯: {e}")
+        return page_results
 
-    # 印出該關鍵字所有的結果測試
+    # 第一頁已抓好，直接解析
+    results.extend(parse_page(soup))
+
+    # 第二頁起繼續爬
+    for page in range(2, total_pages + 1):
+        print(f"  抓取第 {page}/{total_pages} 頁...")
+        params['Page'] = str(page)
+        resp = requests.get(base_url, params=params, headers=headers)
+        if resp.status_code != 200:
+            print(f"  第 {page} 頁請求失敗，停止翻頁")
+            break
+        page_soup = BeautifulSoup(resp.text, 'html.parser')
+        page_data = parse_page(page_soup)
+        if not page_data:
+            print(f"  第 {page} 頁無資料，提早結束")
+            break
+        results.extend(page_data)
+        time.sleep(1)  # 頁與頁之間稍作休息
+
+    # 印出該關鍵字所有結果
     print(f"\n--- {kw} 共抓取 {len(results)} 筆資料 ---")
     for res in results:
         print(f"[{res['日期']}] {res['標題']} | 航空: {res['航空']} | 剩餘: {res['可賣席次']} | 同業價格: {res['同業價格']}")
     print("-" * 50 + "\n")
 
-    # 每個關鍵字做完後休息一下
+    # 每個關鍵字之間多休息一下
     time.sleep(2)
