@@ -1,1 +1,5 @@
 *travel_data*.json
+scraper.log
+scraper.log.tmp
+.env
+gemini_report_*.md
