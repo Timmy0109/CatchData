@@ -1,6 +1,11 @@
+import glob
+import json
+import os
+import time
+from datetime import datetime, timedelta
+
 import requests
 from bs4 import BeautifulSoup
-import time
 
 # 1. 定義基礎 URL 與你想搜尋的關鍵字清單
 base_url = "https://b2b-travel.liontravel.com/search/singlegrouplist"
@@ -11,6 +16,26 @@ keywords = ["樂桃東京計畫旅遊票5日","旅天下樂桃東京旅遊計劃
 headers = {
     'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
 }
+
+# 3. 清除超過 2 週的舊 JSON 檔案
+def cleanup_old_files(pattern="travel_data_*.json", days=1):
+    cutoff = datetime.now() - timedelta(days=days)
+    deleted = []
+    for path in glob.glob(pattern):
+        mtime = datetime.fromtimestamp(os.path.getmtime(path))
+        if mtime < cutoff:
+            os.remove(path)
+            deleted.append(path)
+    all_files = glob.glob(pattern)
+    if deleted:
+        print(f"🗑️  已刪除 {len(deleted)} 個超過 {days} 天的舊檔案: {', '.join(deleted)}")
+    remaining = [f for f in all_files if f not in deleted]
+    print(f"📂  現有 JSON 檔案：{len(remaining)} 個{': ' + ', '.join(remaining) if remaining else ''}")
+
+cleanup_old_files()
+
+# 4. 儲存所有關鍵字的結果
+all_data = {}
 
 for kw in keywords:
     results = []
@@ -98,6 +123,9 @@ for kw in keywords:
         results.extend(page_data)
         time.sleep(1)  # 頁與頁之間稍作休息
 
+    # 收集此關鍵字的結果
+    all_data[kw] = results
+
     # 印出該關鍵字所有結果
     print(f"\n--- {kw} 共抓取 {len(results)} 筆資料 ---")
     for res in results:
@@ -106,3 +134,11 @@ for kw in keywords:
 
     # 每個關鍵字之間多休息一下
     time.sleep(2)
+
+# 4. 將所有結果寫出成 JSON 檔案
+timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+output_path = f"travel_data_{timestamp}.json"
+with open(output_path, 'w', encoding='utf-8') as f:
+    json.dump(all_data, f, ensure_ascii=False, indent=2)
+
+print(f"✅ 資料已儲存至 {output_path}")
