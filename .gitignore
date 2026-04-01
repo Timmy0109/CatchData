@@ -1,5 +1,13 @@
-*travel_data*.json
+# 產出資料（JSON / Gemini 報告）
+data/
+
+# Log 檔
 scraper.log
 scraper.log.tmp
+
+# 環境變數（含 API Key，絕對不進版控）
 .env
+
+# 本機舊格式產出（向下相容）
+*travel_data*.json
 gemini_report_*.md

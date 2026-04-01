@@ -1,8 +1,8 @@
 import glob
 import json
 import os
-from datetime import datetime
-import google.generativeai as genai
+from datetime import datetime, timezone, timedelta
+from google import genai
 from dotenv import load_dotenv
 
 # 載入 .env 檔案中定義的環境變數
@@ -13,17 +13,18 @@ GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 if not GEMINI_API_KEY:
     raise ValueError("找不到 GEMINI_API_KEY，請確認 .env 檔案是否設定正確！")
     
-genai.configure(api_key=GEMINI_API_KEY)
+# 初始化 Gemini 用戶端
+client = genai.Client(api_key=GEMINI_API_KEY)
+MODEL = 'gemini-2.5-flash'
 
-# 初始化模型 (建議使用最新的 flash 模型，速度快且便宜/免費)
-model = genai.GenerativeModel('gemini-2.5-flash')
-
-def get_latest_json_file(pattern="travel_data_*.json"):
-    """找出目錄下最新生成的 JSON 檔案"""
+def get_latest_json_file(pattern="data/travel_data_*.json"):
+    """找出 data/ 目錄下最新生成的 JSON 檔案"""
     files = glob.glob(pattern)
     if not files:
+        # 向下相容：如果 data/ 沒有，嘗試找同層目錄
+        files = glob.glob("travel_data_*.json")
+    if not files:
         return None
-    # 根據檔案修改時間排序，取最後一個 (最新的)
     latest_file = max(files, key=os.path.getmtime)
     return latest_file
 
@@ -40,6 +41,9 @@ def main():
     # 將 JSON 資料轉成字串，準備餵給 Gemini
     # 為了避免超出 token 限制，如果資料量太大，可以考慮只傳遞特定欄位，這裡我們先全傳
     data_str = json.dumps(data, ensure_ascii=False, indent=2)
+
+    # 使用台灣時間（UTC+8），確保深夜執行時日期正確
+    now = datetime.now(timezone(timedelta(hours=8)))
 
     prompt = f"""
     你是一個專業的旅遊產品分析師。
@@ -58,7 +62,7 @@ def main():
     【格式嚴格要求】(請依樣畫葫蘆，不要自己發明其他多餘的描述或開場白)
     
     ====== 輸出範本開始 ======
-    ### 2026/04月 ({datetime.now().strftime('%m/%d')}更新)
+    ### 2026/04月 ({now.strftime('%m/%d')}更新)
     🇯🇵日本機票總覽(04)🇯🇵
 
     🏙️ 東京
@@ -87,10 +91,13 @@ def main():
 
     print("🤖 正在將資料傳送給 Gemini 分析中，請稍候...")
     try:
-        response = model.generate_content(prompt)
+        response = client.models.generate_content(model=MODEL, contents=prompt)
         
-        # 準備輸出報告
-        report_filename = latest_file.replace("travel_data_", "gemini_report_").replace(".json", ".md")
+        # 報告輸出至 data/ 目錄
+        base_name = os.path.basename(latest_file)
+        report_name = base_name.replace("travel_data_", "gemini_report_").replace(".json", ".md")
+        report_filename = os.path.join("data", report_name)
+        os.makedirs("data", exist_ok=True)
         with open(report_filename, "w", encoding="utf-8") as f:
             f.write(response.text)
             

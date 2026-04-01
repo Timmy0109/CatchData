@@ -1,0 +1,12 @@
+services:
+  scraper:
+    build: .
+    container_name: catchdata-scraper
+    restart: unless-stopped
+    env_file:
+      - .env                          # 注入 GEMINI_API_KEY
+    volumes:
+      - ./data:/app/data              # 持久化 JSON 資料與 Gemini 報告
+      - ./scraper.log:/app/scraper.log  # 持久化 log 到本機方便查看
+    environment:
+      - TZ=Asia/Taipei
