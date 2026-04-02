@@ -16,6 +16,9 @@ RUN apk add --no-cache \
     curl \
     zip \
     unzip \
+    rsync \
+    nodejs \
+    npm \
     libpng-dev \
     libjpeg-turbo-dev \
     freetype-dev \

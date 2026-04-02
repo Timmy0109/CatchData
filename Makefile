@@ -3,7 +3,7 @@
 # 使用：make <指令名稱>
 # ============================================================
 
-.PHONY: help up down build restart logs logs-php logs-nginx logs-scraper \
+.PHONY: help setup up down build restart logs logs-php logs-nginx logs-scraper \
         shell-php shell-python shell-postgres \
         migrate fresh seed artisan composer scraper-now pg-dump pg-restore
 
@@ -12,6 +12,7 @@ help:
 	@echo ""
 	@echo "  🚀 Travel System — 可用指令"
 	@echo "  ────────────────────────────────────────────"
+	@echo "  make setup            ★ 首次安裝：合併 Laravel + 前端建置（必須先執行）"
 	@echo "  make up               啟動所有容器 (背景執行)"
 	@echo "  make down             停止並移除容器"
 	@echo "  make build            重新建置所有映像"
@@ -33,6 +34,11 @@ help:
 	@echo "  make pg-restore FILE= 還原備份 (e.g. make pg-restore FILE=backup.sql)"
 	@echo "  ────────────────────────────────────────────"
 	@echo ""
+
+# ── 首次安裝（解決 laravel/ 非空目錄問題）────────────────
+setup:
+	@echo "🔧  開始初始化 Travel System..."
+	@bash setup.sh
 
 # ── 容器管理 ──────────────────────────────────────────────
 up:
