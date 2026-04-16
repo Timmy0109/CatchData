@@ -4,17 +4,17 @@ const routes: RouteRecordRaw[] = [
     {
         path:      '/',
         name:      'dashboard',
-        component: () => import('@/Pages/DashboardPage.vue'),
+        component: () => import('@/pages/DashboardPage.vue'),
     },
     {
         path:      '/products',
         name:      'products',
-        component: () => import('@/Pages/ProductListPage.vue'),
+        component: () => import('@/pages/ProductListPage.vue'),
     },
     {
         path:      '/logs',
         name:      'logs',
-        component: () => import('@/Pages/CrawlerLogsPage.vue'),
+        component: () => import('@/pages/CrawlerLogsPage.vue'),
     },
 ]
 

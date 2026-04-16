@@ -11,14 +11,16 @@ class CrawlerLogResource extends JsonResource
     public function toArray(Request $request): array
     {
         /** @var CrawlerStatus $status */
-        $status = CrawlerStatus::from($this->status);
+        $status = $this->status instanceof CrawlerStatus
+            ? $this->status
+            : CrawlerStatus::from((int) $this->status);
 
         return [
             'id'            => $this->id,
             'run_date'      => $this->run_date->toDateString(),
             'raw_table'     => $this->raw_table,
             'keyword'       => $this->keyword,
-            'status'        => $this->status,
+            'status'        => $status->value,
             'status_label'  => $status->label(),
             'status_color'  => $status->color(),
             'total_rows'    => $this->total_rows,
