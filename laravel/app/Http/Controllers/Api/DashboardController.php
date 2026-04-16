@@ -3,19 +3,23 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Http\Resources\CrawlerLogResource;
 use App\Services\DashboardService;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 
 class DashboardController extends Controller
 {
-    public function __construct(private DashboardService $service) {}
+    public function __construct(
+        private readonly DashboardService $dashboardService,
+    ) {}
 
     /** GET /api/v1/dashboard/stats — 首頁統計卡片 */
     public function stats(): JsonResponse
     {
         return response()->json([
             'success' => true,
-            'data'    => $this->service->overviewStats(),
+            'data'    => $this->dashboardService->overviewStats(),
         ]);
     }
 
@@ -24,7 +28,7 @@ class DashboardController extends Controller
     {
         return response()->json([
             'success' => true,
-            'data'    => $this->service->crawlerDailySummary(14),
+            'data'    => $this->dashboardService->crawlerDailySummary(14),
         ]);
     }
 
@@ -33,16 +37,15 @@ class DashboardController extends Controller
     {
         return response()->json([
             'success' => true,
-            'data'    => $this->service->tokenUsageTrend(30),
+            'data'    => $this->dashboardService->tokenUsageTrend(30),
         ]);
     }
 
     /** GET /api/v1/dashboard/logs — 爬蟲執行 Log 列表 */
-    public function logs(): JsonResponse
+    public function logs(): AnonymousResourceCollection
     {
-        return response()->json([
-            'success' => true,
-            'data'    => $this->service->recentLogs(50),
-        ]);
+        return CrawlerLogResource::collection(
+            $this->dashboardService->recentLogs(50)
+        );
     }
 }

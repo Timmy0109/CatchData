@@ -168,7 +168,7 @@ const App = {
               <div class="crawler-grid">
                 <div v-for="day in calendar" :key="day.date" class="crawler-cell">
                   <div class="cell-inner" :class="cellCls(day.status)"
-                       :title="day.date+'\\n狀態：'+day.status_label+'\\n爬取：'+day.total_rows+'筆'">
+                      :title="day.date+'\\n狀態：'+day.status_label+'\\n爬取：'+day.total_rows+'筆'">
                     <span class="date-lbl">{{fmtDay(day.date)}}</span>
                     <span class="row-lbl">{{day.total_rows||''}}</span>
                   </div>

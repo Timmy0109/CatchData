@@ -44,7 +44,7 @@ docker compose run --rm \
     set -e
     echo "→ composer create-project (laravel/laravel:^11.0)..."
     composer create-project laravel/laravel /tmp/laravel_new "^11.0" \
-      --no-interaction --quiet --no-progress
+      --no-interaction --quiet --no-progress --no-scripts
 
     echo "→ rsync 合併（保留已存在的自訂檔案）..."
     rsync -a --ignore-existing /tmp/laravel_new/ /var/www/html/

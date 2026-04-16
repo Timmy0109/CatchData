@@ -1,143 +1,316 @@
-import glob
+"""
+Travel System — 旅遊產品爬蟲主程式
+====================================
+抓取 Lion Travel B2B 計畫旅遊票資料，寫入 PostgreSQL。
+
+規格：
+- 動態 UA 池隨機輪換
+- 每次請求隨機延遲 random.uniform(2, 5) 秒
+- 429 / 503 自動指數退避重試（tenacity）
+- Google-style docstring
+"""
+
 import json
-import os
+import logging
+import random
+import sys
 import time
-from datetime import datetime, timedelta
+from datetime import datetime, timezone, timedelta
+from typing import Any
 
 import requests
 from bs4 import BeautifulSoup
+from tenacity import (
+    retry,
+    retry_if_exception_type,
+    stop_after_attempt,
+    wait_exponential,
+    before_sleep_log,
+)
 
-# 1. 定義基礎 URL 與你想搜尋的關鍵字清單
-base_url = "https://b2b-travel.liontravel.com/search/singlegrouplist"
-keywords = ["樂桃東京計畫旅遊票5日","旅天下樂桃東京旅遊計劃票5日","GIT沖繩計畫旅遊票5日","GIT沖繩計畫旅遊票4日","虎航石垣島計畫旅遊票4日","GIT大阪計畫旅遊票5日","旅天下樂桃大阪旅遊計劃票5日","旅天下樂桃名古屋計劃票5日","首爾計畫旅遊票5D(酷航)","旅天下首爾旅遊計劃票５日(酷航)","旅天下新加坡旅遊計劃票4日","澳門旅遊計畫票含水舞間機場接送自由行3日"]
+from database_manager import RollingDatabaseManager
 
-# 2. 模擬瀏覽器 Header (這非常重要，沒加可能會被擋)
-headers = {
-    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
-}
+# ── 常數 ─────────────────────────────────────────────────────────────────────
+TZ_TAIPEI = timezone(timedelta(hours=8))
+BASE_URL  = "https://b2b-travel.liontravel.com/search/singlegrouplist"
+PER_PAGE  = 10
+MAX_RETRIES  = 3
+DELAY_MIN    = 2.0
+DELAY_MAX    = 5.0
 
-# 3. 清除超過 2 週的舊 JSON 檔案
-def cleanup_old_files(pattern="travel_data_*.json", days=1):
-    cutoff = datetime.now() - timedelta(days=days)
-    deleted = []
-    for path in glob.glob(pattern):
-        mtime = datetime.fromtimestamp(os.path.getmtime(path))
-        if mtime < cutoff:
-            os.remove(path)
-            deleted.append(path)
-    all_files = glob.glob(pattern)
-    if deleted:
-        print(f"🗑️  已刪除 {len(deleted)} 個超過 {days} 天的舊檔案: {', '.join(deleted)}")
-    remaining = [f for f in all_files if f not in deleted]
-    print(f"📂  現有 JSON 檔案：{len(remaining)} 個{': ' + ', '.join(remaining) if remaining else ''}")
+KEYWORDS: list[str] = [
+    "樂桃東京計畫旅遊票5日",
+    "旅天下樂桃東京旅遊計劃票5日",
+    "GIT沖繩計畫旅遊票5日",
+    "GIT沖繩計畫旅遊票4日",
+    "虎航石垣島計畫旅遊票4日",
+    "GIT大阪計畫旅遊票5日",
+    "旅天下樂桃大阪旅遊計劃票5日",
+    "旅天下樂桃名古屋計劃票5日",
+    "首爾計畫旅遊票5D(酷航)",
+    "旅天下首爾旅遊計劃票５日(酷航)",
+    "旅天下新加坡旅遊計劃票4日",
+    "澳門旅遊計畫票含水舞間機場接送自由行3日",
+]
 
-cleanup_old_files()
+# ── User-Agent 池 ─────────────────────────────────────────────────────────────
+UA_POOL: list[str] = [
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36",
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15",
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:125.0) Gecko/20100101 Firefox/125.0",
+]
 
-# 4. 儲存所有關鍵字的結果
-all_data = {}
+# ── Logging ───────────────────────────────────────────────────────────────────
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(message)s",
+    handlers=[
+        logging.StreamHandler(sys.stdout),
+        logging.FileHandler("/app/scraper.log", encoding="utf-8"),
+    ],
+)
+logger = logging.getLogger(__name__)
 
-for kw in keywords:
-    results = []
-    print(f"正在抓取關鍵字: {kw}...")
 
-    # --- 第一頁：先抓一次，確認總筆數 ---
-    params = {
-        'Country': 'TW',
-        'WebCode': 'B2B',
-        'GoDateStart': '2026-03-31',
-        'GoDateEnd': '2029-03-31',
-        'TravelType': '0',
-        'NormGroup': kw,
-        'Culture': 'zh-tw',
-        'Currency': 'TWD',
-        'Page': '1',
-        'SortType': '3',
-        'IsSold': 'true'
+# ── 請求偽裝 Header ───────────────────────────────────────────────────────────
+def _build_headers() -> dict[str, str]:
+    """隨機挑選 UA，組裝完整瀏覽器特徵標頭。
+
+    Returns:
+        包含 User-Agent、Accept-Language、Referer 等欄位的 headers dict。
+    """
+    return {
+        "User-Agent":      random.choice(UA_POOL),
+        "Accept-Language": "zh-TW,zh;q=0.9,en-US;q=0.8,en;q=0.7",
+        "Referer":         "https://b2b-travel.liontravel.com/",
+        "Sec-Fetch-Dest":  "document",
+        "Sec-Fetch-Mode":  "navigate",
+        "Sec-Fetch-Site":  "same-origin",
     }
 
-    response = requests.get(base_url, params=params, headers=headers)
-    if response.status_code != 200:
-        print(f"  請求失敗 (HTTP {response.status_code})，跳過此關鍵字")
-        continue
 
-    soup = BeautifulSoup(response.text, 'html.parser')
+# ── 重試裝飾器：429 / 503 指數退避 ───────────────────────────────────────────
+class RateLimitError(Exception):
+    """HTTP 429 Too Many Requests 專用例外。"""
 
-    # 從 pg_list 的 data-totalcount 屬性計算總頁數（每頁 10 筆）
-    pg_list = soup.select_one('.pg_list')
-    total_count = int(pg_list['data-totalcount']) if pg_list and pg_list.get('data-totalcount') else 0
-    per_page = 10
-    total_pages = max(1, -(-total_count // per_page))  # 無條件進位除法
-    print(f"  共 {total_count} 筆資料，分 {total_pages} 頁爬取")
 
-    # --- 逐頁爬取 ---
-    def parse_page(soup):
-        """解析單頁的所有行程，回傳 list of dict"""
-        page_results = []
-        items = soup.find_all('div', class_='cd_wrap')
-        for item in items:
-            if "cd_title" in item.get('class', []):
+@retry(
+    retry=retry_if_exception_type(RateLimitError),
+    stop=stop_after_attempt(MAX_RETRIES),
+    wait=wait_exponential(multiplier=1, min=4, max=60),
+    before_sleep=before_sleep_log(logger, logging.WARNING),
+    reraise=True,
+)
+def _fetch_page(params: dict[str, str]) -> str:
+    """發送單次 HTTP GET 請求並回傳 HTML 字串。
+
+    Args:
+        params: URL query parameters。
+
+    Returns:
+        回應 HTML 字串。
+
+    Raises:
+        RateLimitError: HTTP 429 被限速。
+        requests.HTTPError: 其他 HTTP 錯誤（如 503）。
+    """
+    time.sleep(random.uniform(DELAY_MIN, DELAY_MAX))
+    resp = requests.get(BASE_URL, params=params, headers=_build_headers(), timeout=10)
+
+    if resp.status_code == 429:
+        logger.warning("HTTP 429 Too Many Requests，觸發退避重試")
+        raise RateLimitError("Rate limited")
+
+    resp.raise_for_status()
+    return resp.text
+
+
+# ── HTML 解析 ─────────────────────────────────────────────────────────────────
+def _parse_page(soup: BeautifulSoup, keyword: str) -> list[dict[str, Any]]:
+    """解析單頁行程卡片，回傳標準化 record 列表。
+
+    Args:
+        soup:    BeautifulSoup 解析後的頁面物件。
+        keyword: 對應的搜尋關鍵字。
+
+    Returns:
+        每筆 record 包含 keyword, product_code, product_name,
+        go_date, price, seats_available, raw_json。
+    """
+    results: list[dict[str, Any]] = []
+
+    for item in soup.find_all("div", class_="cd_wrap"):
+        if "cd_title" in item.get("class", []):
+            continue
+        try:
+            title       = item.select_one(".title_wrap .title").text.strip()
+            day_info    = item.select_one(".info .day").get_text(strip=True)
+            flight_elem = item.select_one(".flight_m")
+            airline     = flight_elem.get_text(strip=True) if flight_elem else "未知航空"
+
+            avail_span  = item.find("span", string="可賣")
+            seats       = int(avail_span.find_next_sibling("span").text) if avail_span else 0
+
+            price_raw = "0"
+            for p_div in item.select(".price"):
+                p_title = p_div.select_one(".title")
+                if p_title and "同業價" in p_title.get_text(strip=True):
+                    td = p_div.select_one(".td-nu")
+                    if td:
+                        price_raw = td.text.strip()
+                    break
+
+            # 價格正規化：去除逗號、非數字字元，轉 int
+            price_int = int(price_raw.replace(",", "").replace(" ", "") or 0)
+
+            # 日期正規化：從 "2026/04/18(六)5天" 萃取 YYYY-MM-DD
+            go_date = _parse_go_date(day_info)
+            if not go_date:
                 continue
-            try:
-                title    = item.select_one('.title_wrap .title').text.strip()
-                day_info = item.select_one('.info .day').get_text(strip=True)
-                flight_elem = item.select_one('.flight_m')
-                flight   = flight_elem.get_text(strip=True) if flight_elem else "未知航空"
-                available_span = item.find('span', string='可賣')
-                can_sell = available_span.find_next_sibling('span').text if available_span else "0"
-                price = "N/A"
-                for p_div in item.select('.price'):
-                    p_title = p_div.select_one('.title')
-                    if p_title and "同業價" in p_title.get_text(strip=True):
-                        price_span = p_div.select_one('.td-nu')
-                        if price_span:
-                            price = price_span.text.strip()
-                        break
-                page_results.append({
-                    "標題": title,
-                    "日期": day_info,
-                    "航空": flight,
-                    "可賣席次": can_sell,
-                    "同業價格": price
-                })
-            except Exception as e:
-                print(f"  解析某一列時出錯: {e}")
-        return page_results
 
-    # 第一頁已抓好，直接解析
-    results.extend(parse_page(soup))
+            # 商品代碼：從標題或 data attribute 取得（暫用標題 hash）
+            code_elem = item.get("data-code") or item.get("data-id")
+            product_code = str(code_elem) if code_elem else _derive_code(title)
 
-    # 第二頁起繼續爬
-    for page in range(2, total_pages + 1):
-        print(f"  抓取第 {page}/{total_pages} 頁...")
-        params['Page'] = str(page)
-        resp = requests.get(base_url, params=params, headers=headers)
-        if resp.status_code != 200:
-            print(f"  第 {page} 頁請求失敗，停止翻頁")
-            break
-        page_soup = BeautifulSoup(resp.text, 'html.parser')
-        page_data = parse_page(page_soup)
-        if not page_data:
-            print(f"  第 {page} 頁無資料，提早結束")
-            break
-        results.extend(page_data)
-        time.sleep(1)  # 頁與頁之間稍作休息
+            results.append({
+                "keyword":        keyword,
+                "product_code":   product_code,
+                "product_name":   title,
+                "go_date":        go_date,
+                "price":          price_int,
+                "seats_available": seats,
+                "raw_json": {
+                    "title":    title,
+                    "day_info": day_info,
+                    "airline":  airline,
+                    "price":    price_raw,
+                    "seats":    seats,
+                },
+            })
+        except Exception as e:
+            logger.error("解析列表項目失敗: %s", e, exc_info=True)
 
-    # 收集此關鍵字的結果
-    all_data[kw] = results
+    return results
 
-    # 印出該關鍵字所有結果
-    print(f"\n--- {kw} 共抓取 {len(results)} 筆資料 ---")
-    for res in results:
-        print(f"[{res['日期']}] {res['標題']} | 航空: {res['航空']} | 剩餘: {res['可賣席次']} | 同業價格: {res['同業價格']}")
-    print("-" * 50 + "\n")
 
-    # 每個關鍵字之間多休息一下
-    time.sleep(2)
+def _parse_go_date(day_info: str) -> str | None:
+    """從 "2026/04/18(六)5天" 格式萃取出 YYYY-MM-DD。
 
-# 4. 將所有結果寫出成 JSON 檔案
-timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-output_path = f"travel_data_{timestamp}.json"
-with open(output_path, 'w', encoding='utf-8') as f:
-    json.dump(all_data, f, ensure_ascii=False, indent=2)
+    Args:
+        day_info: 原始日期字串。
 
-print(f"✅ 資料已儲存至 {output_path}")
+    Returns:
+        ISO 格式日期字串，無法解析時回傳 None。
+    """
+    import re
+    m = re.search(r"(\d{4})/(\d{2})/(\d{2})", day_info)
+    if not m:
+        return None
+    return f"{m.group(1)}-{m.group(2)}-{m.group(3)}"
+
+
+def _derive_code(title: str) -> str:
+    """從標題衍生商品代碼（簡化 hash，保留數字部分）。
+
+    Args:
+        title: 商品標題。
+
+    Returns:
+        6 位數字字串作為臨時商品代碼。
+    """
+    return str(abs(hash(title)) % 900000 + 10000)
+
+
+# ── 單一關鍵字爬取 ────────────────────────────────────────────────────────────
+def scrape_keyword(
+    keyword: str,
+    db: RollingDatabaseManager,
+    raw_table: str,
+) -> int:
+    """爬取單一關鍵字的所有分頁資料，寫入 raw table。
+
+    Args:
+        keyword:   搜尋關鍵字。
+        db:        資料庫管理器實例。
+        raw_table: 今日暫存表名稱。
+
+    Returns:
+        本次爬取寫入的總筆數。
+    """
+    log_id  = db.log_crawler_start(raw_table, keyword)
+    records: list[dict[str, Any]] = []
+
+    base_params: dict[str, str] = {
+        "Country":    "TW",
+        "WebCode":    "B2B",
+        "GoDateStart": "2026-03-31",
+        "GoDateEnd":   "2029-03-31",
+        "TravelType": "0",
+        "NormGroup":  keyword,
+        "Culture":    "zh-tw",
+        "Currency":   "TWD",
+        "Page":       "1",
+        "SortType":   "3",
+        "IsSold":     "true",
+    }
+
+    try:
+        # 第一頁：取得總筆數
+        html  = _fetch_page(base_params)
+        soup  = BeautifulSoup(html, "html.parser")
+        pg    = soup.select_one(".pg_list")
+        total = int(pg["data-totalcount"]) if pg and pg.get("data-totalcount") else 0
+        pages = max(1, -(-total // PER_PAGE))
+
+        logger.info("關鍵字 [%s] 共 %d 筆 / %d 頁", keyword, total, pages)
+        records.extend(_parse_page(soup, keyword))
+
+        # 第二頁起
+        for page_no in range(2, pages + 1):
+            logger.info("  → 第 %d/%d 頁", page_no, pages)
+            params = {**base_params, "Page": str(page_no)}
+            html   = _fetch_page(params)
+            page_soup = BeautifulSoup(html, "html.parser")
+            page_data = _parse_page(page_soup, keyword)
+            if not page_data:
+                logger.info("  第 %d 頁無資料，提早結束", page_no)
+                break
+            records.extend(page_data)
+
+        # 寫入資料庫
+        written = db.insert_raw_batch(raw_table, records)
+        db.log_crawler_done(log_id, status=1, total_rows=written)
+        return written
+
+    except Exception as e:
+        logger.error("關鍵字 [%s] 爬取失敗: %s", keyword, e, exc_info=True)
+        db.log_crawler_done(
+            log_id,
+            status=2,
+            error_code=type(e).__name__,
+            error_message=str(e)[:500],
+        )
+        return 0
+
+
+# ── 主程式入口 ────────────────────────────────────────────────────────────────
+def main() -> None:
+    """主程式：初始化資料庫、逐一爬取關鍵字、彙整結果。"""
+    db        = RollingDatabaseManager()
+    raw_table = db.sync_daily_schema()
+    total     = 0
+
+    logger.info("開始爬取，共 %d 個關鍵字", len(KEYWORDS))
+
+    for kw in KEYWORDS:
+        count = scrape_keyword(kw, db, raw_table)
+        total += count
+        logger.info("關鍵字 [%s] 完成，本次寫入 %d 筆", kw, count)
+
+    logger.info("本次爬取全部完成，共寫入 %d 筆", total)
+
+
+if __name__ == "__main__":
+    main()

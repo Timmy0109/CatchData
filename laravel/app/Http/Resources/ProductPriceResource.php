@@ -1,0 +1,22 @@
+<?php
+
+namespace App\Http\Resources;
+
+use Illuminate\Http\Request;
+use Illuminate\Http\Resources\Json\JsonResource;
+
+class ProductPriceResource extends JsonResource
+{
+    public function toArray(Request $request): array
+    {
+        return [
+            'go_date'         => $this->go_date->toDateString(),
+            'price'           => $this->price,
+            'seats_available' => $this->seats_available,
+            'source_table'    => $this->when(
+                $request->routeIs('products.show'),
+                $this->source_table
+            ),
+        ];
+    }
+}
