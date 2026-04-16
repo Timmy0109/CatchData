@@ -7,7 +7,12 @@ scraper.log.tmp
 
 # 環境變數（含 API Key，絕對不進版控）
 .env
-
+.env.local
+laravel/.env
+node_modules
+laravel/node_modules
+laravel/vendor
+laravel/storage/logs/*
 # 本機舊格式產出（向下相容）
 *travel_data*.json
 gemini_report_*.md
