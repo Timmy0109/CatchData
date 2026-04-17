@@ -32,15 +32,6 @@ class DashboardController extends Controller
         ]);
     }
 
-    /** GET /api/v1/dashboard/token-trend — Token 消耗折線圖 */
-    public function tokenTrend(): JsonResponse
-    {
-        return response()->json([
-            'success' => true,
-            'data'    => $this->dashboardService->tokenUsageTrend(30),
-        ]);
-    }
-
     /** GET /api/v1/dashboard/logs — 爬蟲執行 Log 列表 */
     public function logs(): AnonymousResourceCollection
     {

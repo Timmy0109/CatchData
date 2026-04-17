@@ -64,7 +64,6 @@ export interface CrawlerLog {
     status_label: string
     status_color: string
     total_rows: number
-    token_used: number
     error_code: string | null
     error_message: string | null
     created_at: string
@@ -75,7 +74,6 @@ export interface DashboardStats {
     total_products: number
     total_prices: number
     today_scraped: number
-    today_token_used: number
 }
 
 export interface CrawlerCalendarDay {
@@ -83,12 +81,20 @@ export interface CrawlerCalendarDay {
     raw_table: string | null
     keyword_count: number
     total_rows: number
-    token_used: number
     status: CrawlerStatusValue
     status_label: string
 }
 
-export interface TokenTrendPoint {
-    date: string
-    token_used: number
+// ── 手動爬蟲觸發 ──────────────────────────────────────────────
+export type ScraperTriggerStatus = 'pending' | 'running' | 'done' | 'failed'
+
+export interface ScraperTrigger {
+    id: number
+    status: ScraperTriggerStatus
+    triggered_by: string
+    started_at: string | null
+    finished_at: string | null
+    error_message: string | null
+    total_rows: number
+    created_at: string
 }

@@ -1,6 +1,6 @@
 # ============================================================
-# Python 3.11 Worker — Scraper + Gemini ETL (PostgreSQL 版)
-# 支援：Rolling Raw Table、14天清理、PostgreSQL 寫入
+# Python 3.11 Worker — Scraper + ETL (PostgreSQL 版)
+# 支援：Rolling Raw Table、14天清理、PostgreSQL 寫入、手動觸發
 # ============================================================
 FROM python:3.11-slim
 
@@ -19,20 +19,20 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /app
 
 # ── Python 依賴（先複製 requirements，善用 Layer Cache）──
-COPY requirements.txt .
+COPY scraper/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# ── 複製爬蟲程式碼 ────────────────────────────────────────
-COPY main.py summarize.py run_scraper.sh ./
+# ── 複製爬蟲程式碼（build-time 備份；runtime 由 volume 覆蓋）──
+COPY scraper/main.py scraper/summarize.py scraper/run_scraper.sh \
+     scraper/check_manual_trigger.py scraper/database_manager.py ./
 RUN chmod +x run_scraper.sh
 
-# ── 設定 Crontab（08:00 & 21:00 CST）────────────────────
-COPY crontab.txt /etc/cron.d/scraper-cron
-RUN chmod 0644 /etc/cron.d/scraper-cron && \
-    crontab /etc/cron.d/scraper-cron
+# ── 預設 Crontab（容器啟動時會從 volume /app/crontab.txt 重新安裝）──
+COPY scraper/crontab.txt /etc/cron.d/scraper-cron
+RUN chmod 0644 /etc/cron.d/scraper-cron
 
 # ── 初始化 log 檔案 ───────────────────────────────────────
 RUN touch /app/scraper.log
 
-# ── 啟動 cron + 持續追蹤 log ─────────────────────────────
-CMD ["bash", "-c", "cron && tail -f /app/scraper.log"]
+# ── 啟動：匯出 env vars 供 cron 使用，安裝最新 crontab，再啟 cron ──
+CMD ["bash", "-c", "printenv > /etc/environment && cp /app/crontab.txt /etc/cron.d/scraper-cron && chmod 0644 /etc/cron.d/scraper-cron && cron && tail -f /app/scraper.log"]

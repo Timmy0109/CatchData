@@ -70,9 +70,16 @@ _db_pass=$(grep ^DB_PASSWORD .env | cut -d= -f2)
 _redis_pw=$(grep ^REDIS_PASSWORD .env | cut -d= -f2)
 _port=$(grep ^NGINX_PORT .env | cut -d= -f2 || echo "80")
 
-# macOS/Linux 相容的 sed（macOS 需要 -i ''）
-_sedi() { sed -i'' "$@"; }
-command -v gsed &>/dev/null && _sedi() { gsed -i "$@"; }
+# macOS/Linux 相容的 sed
+# macOS BSD sed 需要將空字串作為獨立引數：sed -i '' ...
+# GNU sed（Linux / Homebrew gsed）則用：sed -i ...
+if command -v gsed &>/dev/null; then
+  _sedi() { gsed -i "$@"; }
+elif sed --version 2>/dev/null | grep -q 'GNU sed'; then
+  _sedi() { sed -i "$@"; }
+else
+  _sedi() { sed -i '' "$@"; }
+fi
 
 _sedi "s|^APP_URL=.*|APP_URL=http://localhost:${_port}|"   "$LARAVEL_ENV"
 _sedi "s|^DB_CONNECTION=.*|DB_CONNECTION=pgsql|"          "$LARAVEL_ENV"

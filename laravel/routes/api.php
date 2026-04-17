@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\DashboardController;
 use App\Http\Controllers\Api\ProductController;
+use App\Http\Controllers\Api\ScraperController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -18,8 +19,13 @@ Route::prefix('v1')->middleware('throttle:60,1')->group(function () {
     Route::prefix('dashboard')->group(function () {
         Route::get('/stats',            [DashboardController::class, 'stats']);
         Route::get('/crawler-calendar', [DashboardController::class, 'crawlerCalendar']);
-        Route::get('/token-trend',      [DashboardController::class, 'tokenTrend']);
         Route::get('/logs',             [DashboardController::class, 'logs'])->name('dashboard.logs');
+    });
+
+    // ── 爬蟲手動觸發 ──────────────────────────────────────
+    Route::prefix('scraper')->group(function () {
+        Route::post('/trigger', [ScraperController::class, 'trigger'])->name('scraper.trigger');
+        Route::get('/status',  [ScraperController::class, 'status'])->name('scraper.status');
     });
 
     // ── 商品管理 ───────────────────────────────────────────

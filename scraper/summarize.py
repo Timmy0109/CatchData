@@ -155,6 +155,9 @@ def main() -> None:
 
     try:
         generate_report(latest)
+    except ValueError as e:
+        # GEMINI_API_KEY 未設定時，以 WARNING 跳過而非 ERROR 中止
+        logger.warning("跳過 Gemini 報告：%s", e)
     except Exception as e:
         logger.error("Gemini 報告產生失敗: %s", e, exc_info=True)
         sys.exit(1)

@@ -23,7 +23,6 @@ class DashboardService
              raw_table,
              COUNT(*) AS keyword_count,
              SUM(total_rows) AS total_rows,
-             SUM(token_used) AS token_used,
              MAX(status) AS worst_status'
         )
             ->where('run_date', '>=', now()->subDays($days)->toDateString())
@@ -41,7 +40,6 @@ class DashboardService
                 'raw_table'     => $row->raw_table,
                 'keyword_count' => (int) $row->keyword_count,
                 'total_rows'    => (int) $row->total_rows,
-                'token_used'    => (int) $row->token_used,
                 'status'        => $worstStatus->value,
                 'status_label'  => $worstStatus->label(),
             ];
@@ -56,7 +54,6 @@ class DashboardService
                 'raw_table'     => null,
                 'keyword_count' => 0,
                 'total_rows'    => 0,
-                'token_used'    => 0,
                 'status'        => -1,
                 'status_label'  => '未執行',
             ];
@@ -95,10 +92,9 @@ class DashboardService
         $today = now()->toDateString();
 
         return [
-            'total_products'   => Product::active()->count(),
-            'total_prices'     => ProductPrice::upcoming()->count(),
-            'today_scraped'    => CrawlerLog::where('run_date', $today)->sum('total_rows'),
-            'today_token_used' => CrawlerLog::where('run_date', $today)->sum('token_used'),
+            'total_products' => Product::active()->count(),
+            'total_prices'   => ProductPrice::upcoming()->count(),
+            'today_scraped'  => CrawlerLog::where('run_date', $today)->sum('total_rows'),
         ];
     }
 

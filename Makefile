@@ -83,13 +83,13 @@ shell-postgres:
 
 # ── Laravel 指令 ──────────────────────────────────────────
 migrate:
-	docker compose exec php php artisan migrate
+	docker compose exec php php artisan migrate --force
 
 fresh:
-	docker compose exec php php artisan migrate:fresh --seed
+	docker compose exec php php artisan migrate:fresh --seed --force
 
 seed:
-	docker compose exec php php artisan db:seed
+	docker compose exec php php artisan db:seed --force
 
 artisan:
 	docker compose exec php php artisan $(CMD)

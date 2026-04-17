@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, onUnmounted } from 'vue'
 import { useDashboardStore } from '@/stores/dashboard'
-import type { CrawlerCalendarDay, CrawlerStatusValue } from '@/types'
+import type { CrawlerCalendarDay, CrawlerStatusValue, ScraperTriggerStatus } from '@/types'
 
 const store = useDashboardStore()
 
@@ -32,12 +32,6 @@ const statCards = computed<StatCard[]>(() => [
         icon:  'mdi-spider-web',
         color: 'success',
     },
-    {
-        label: '今日 Token',
-        value: (store.stats?.today_token_used ?? 0).toLocaleString(),
-        icon:  'mdi-lightning-bolt',
-        color: 'warning',
-    },
 ])
 
 // ── 日曆格 ────────────────────────────────────────────────
@@ -63,59 +57,44 @@ function formatDay(dateStr: string): string {
 }
 
 function calendarTooltip(day: CrawlerCalendarDay): string {
-    return `${day.date}\n狀態：${day.status_label}\n爬取：${day.total_rows} 筆\nToken：${day.token_used.toLocaleString()}`
+    return `${day.date}\n狀態：${day.status_label}\n爬取：${day.total_rows} 筆`
 }
 
-// ── Token 折線圖 SVG ──────────────────────────────────────
-const SVG_W = 800
-const SVG_H = 140
-const PAD   = 10
-
-interface SvgPoint { x: number; y: number }
-
-const tokenPoints = computed<SvgPoint[]>(() => {
-    if (!store.tokenTrend.length) return []
-    const maxVal = Math.max(...store.tokenTrend.map(d => d.token_used), 1)
-    const n      = store.tokenTrend.length
-    return store.tokenTrend.map((d, i) => ({
-        x: PAD + (i / (n - 1 || 1)) * (SVG_W - PAD * 2),
-        y: SVG_H - PAD - (d.token_used / maxVal) * (SVG_H - PAD * 2),
-    }))
+// ── 手動觸發爬蟲 ──────────────────────────────────────────
+const triggerStatusColor = computed<string>(() => {
+    const s: ScraperTriggerStatus | undefined = store.trigger?.status
+    if (s === 'running' || s === 'pending') return 'warning'
+    if (s === 'done')   return 'success'
+    if (s === 'failed') return 'error'
+    return 'default'
 })
 
-const tokenPolyline = computed<string>(() =>
-    tokenPoints.value.map(p => `${p.x},${p.y}`).join(' '),
+const triggerStatusLabel = computed<string>(() => {
+    const s = store.trigger?.status
+    if (s === 'pending') return '排隊等待中'
+    if (s === 'running') return '執行中…'
+    if (s === 'done')    return `完成（${store.trigger?.total_rows ?? 0} 筆）`
+    if (s === 'failed')  return '執行失敗'
+    return '尚未觸發'
+})
+
+const isBusy = computed<boolean>(() =>
+    store.loadingTrigger ||
+    store.trigger?.status === 'pending' ||
+    store.trigger?.status === 'running',
 )
 
-const tokenArea = computed<string>(() => {
-    const pts = tokenPoints.value
-    if (!pts.length) return ''
-    const last  = pts[pts.length - 1]
-    const first = pts[0]
-    return [
-        ...pts.map(p => `${p.x},${p.y}`),
-        `${last.x},${SVG_H}`,
-        `${first.x},${SVG_H}`,
-    ].join(' ')
-})
-
-const tokenAxisDates = computed<string[]>(() => {
-    const t    = store.tokenTrend
-    if (!t.length) return []
-    const step = Math.max(1, Math.floor(t.length / 5))
-    return t
-        .filter((_, i) => i % step === 0 || i === t.length - 1)
-        .map(d => d.date.slice(5))
-})
-
 onMounted(() => store.fetchAll())
+onUnmounted(() => {
+    // store 內部 polling 會在非 pending/running 後自動停止
+})
 </script>
 
 <template>
     <div>
         <!-- ── 統計卡片 ──────────────────────────────────── -->
         <v-row class="mb-2">
-            <v-col v-for="card in statCards" :key="card.label" cols="12" sm="6" lg="3">
+            <v-col v-for="card in statCards" :key="card.label" cols="12" sm="6" lg="4">
                 <v-card :color="card.color" variant="tonal">
                     <v-card-text>
                         <div class="d-flex align-center justify-space-between">
@@ -134,8 +113,67 @@ onMounted(() => store.fetchAll())
             </v-col>
         </v-row>
 
-        <!-- ── 14 天爬蟲狀態日曆 ─────────────────────────── -->
+        <!-- ── 手動觸發爬蟲 ──────────────────────────────── -->
         <v-card class="mb-6">
+            <v-card-title class="d-flex align-center pa-4">
+                <v-icon class="mr-2" color="primary">mdi-play-circle-outline</v-icon>
+                手動啟動爬蟲
+            </v-card-title>
+            <v-divider />
+            <v-card-text>
+                <div class="d-flex align-center ga-4 flex-wrap">
+                    <v-btn
+                        color="primary"
+                        prepend-icon="mdi-spider-web"
+                        :loading="isBusy"
+                        :disabled="isBusy"
+                        @click="store.triggerScraper()"
+                    >
+                        立即執行爬蟲
+                    </v-btn>
+
+                    <div class="d-flex align-center ga-2">
+                        <v-chip
+                            :color="triggerStatusColor"
+                            size="small"
+                            variant="tonal"
+                            :prepend-icon="isBusy ? 'mdi-loading' : undefined"
+                        >
+                            {{ triggerStatusLabel }}
+                        </v-chip>
+                        <span
+                            v-if="store.trigger?.created_at"
+                            class="text-caption text-medium-emphasis"
+                        >
+                            觸發時間：{{ new Date(store.trigger.created_at).toLocaleString('zh-TW') }}
+                        </span>
+                    </div>
+                </div>
+
+                <v-alert
+                    v-if="store.errorTrigger"
+                    type="error"
+                    variant="tonal"
+                    class="mt-3"
+                    density="compact"
+                >
+                    {{ store.errorTrigger }}
+                </v-alert>
+
+                <v-alert
+                    v-if="store.trigger?.status === 'failed' && store.trigger?.error_message"
+                    type="warning"
+                    variant="tonal"
+                    class="mt-3"
+                    density="compact"
+                >
+                    錯誤：{{ store.trigger.error_message }}
+                </v-alert>
+            </v-card-text>
+        </v-card>
+
+        <!-- ── 14 天爬蟲狀態日曆 ─────────────────────────── -->
+        <v-card>
             <v-card-title class="d-flex align-center pa-4">
                 <v-icon class="mr-2" color="primary">mdi-calendar-check</v-icon>
                 近 14 天爬蟲暫存表狀態
@@ -185,77 +223,6 @@ onMounted(() => store.fetchAll())
                 </div>
             </v-card-text>
         </v-card>
-
-        <!-- ── Token 消耗折線圖 ───────────────────────────── -->
-        <v-card>
-            <v-card-title class="d-flex align-center pa-4">
-                <v-icon class="mr-2" color="secondary">mdi-chart-line</v-icon>
-                近 30 天 Gemini Token 消耗
-                <v-spacer />
-                <v-btn
-                    icon="mdi-refresh"
-                    variant="text"
-                    size="small"
-                    :loading="store.loadingToken"
-                    @click="store.fetchTokenTrend()"
-                />
-            </v-card-title>
-            <v-divider />
-            <v-card-text>
-                <div
-                    v-if="store.tokenTrend.length === 0"
-                    class="text-center py-8 text-medium-emphasis"
-                >
-                    暫無 Token 消耗資料
-                </div>
-                <div v-else class="token-chart-wrap">
-                    <svg
-                        viewBox="0 0 800 160"
-                        preserveAspectRatio="none"
-                        class="token-svg"
-                    >
-                        <line
-                            v-for="i in 4"
-                            :key="i"
-                            x1="0"
-                            :y1="i * 32"
-                            x2="800"
-                            :y2="i * 32"
-                            stroke="#e0e0e0"
-                            stroke-width="1"
-                        />
-                        <polyline
-                            :points="tokenPolyline"
-                            fill="none"
-                            stroke="#0288D1"
-                            stroke-width="2.5"
-                            stroke-linejoin="round"
-                            stroke-linecap="round"
-                        />
-                        <polygon :points="tokenArea" fill="rgba(2,136,209,0.10)" />
-                        <circle
-                            v-for="(pt, i) in tokenPoints"
-                            :key="i"
-                            :cx="pt.x"
-                            :cy="pt.y"
-                            r="3.5"
-                            fill="#0288D1"
-                            stroke="white"
-                            stroke-width="1.5"
-                        />
-                    </svg>
-                    <div class="token-x-axis">
-                        <span
-                            v-for="(d, i) in tokenAxisDates"
-                            :key="i"
-                            class="text-caption text-medium-emphasis"
-                        >
-                            {{ d }}
-                        </span>
-                    </div>
-                </div>
-            </v-card-text>
-        </v-card>
     </div>
 </template>
 
@@ -282,10 +249,4 @@ onMounted(() => store.fetchAll())
 .cell-running { background: #FFF9C4; color: #F57F17; }
 .cell-none    { background: #ECEFF1; color: #90A4AE; }
 .legend-dot   { width: 12px; height: 12px; border-radius: 3px; }
-.token-chart-wrap { padding: 8px 0; }
-.token-svg { width: 100%; height: 160px; display: block; }
-.token-x-axis {
-    display: flex; justify-content: space-between;
-    padding: 4px 10px 0;
-}
 </style>

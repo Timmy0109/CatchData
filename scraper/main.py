@@ -13,6 +13,7 @@ Travel System — 旅遊產品爬蟲主程式
 import json
 import logging
 import random
+import re
 import sys
 import time
 from datetime import datetime, timezone, timedelta
@@ -162,8 +163,9 @@ def _parse_page(soup: BeautifulSoup, keyword: str) -> list[dict[str, Any]]:
                         price_raw = td.text.strip()
                     break
 
-            # 價格正規化：去除逗號、非數字字元，轉 int
-            price_int = int(price_raw.replace(",", "").replace(" ", "") or 0)
+            # 價格正規化：去除貨幣符號、逗號、空白，只保留數字，轉 int
+            price_digits = re.sub(r"[^\d]", "", price_raw)
+            price_int = int(price_digits) if price_digits else 0
 
             # 日期正規化：從 "2026/04/18(六)5天" 萃取 YYYY-MM-DD
             go_date = _parse_go_date(day_info)

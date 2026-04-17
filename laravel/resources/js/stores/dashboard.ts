@@ -1,37 +1,39 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
-import { dashboardApi } from '@/api/dashboard'
+import { dashboardApi, scraperApi } from '@/api/dashboard'
 import type {
     CrawlerCalendarDay,
     CrawlerLog,
     DashboardStats,
-    TokenTrendPoint,
+    ScraperTrigger,
 } from '@/types'
 
 export const useDashboardStore = defineStore('dashboard', () => {
     // ── State ──────────────────────────────────────────────
     const stats        = ref<DashboardStats | null>(null)
     const calendarData = ref<CrawlerCalendarDay[]>([])
-    const tokenTrend   = ref<TokenTrendPoint[]>([])
     const logs         = ref<CrawlerLog[]>([])
+    const trigger      = ref<ScraperTrigger | null>(null)
 
     const loadingStats    = ref(false)
     const loadingCalendar = ref(false)
-    const loadingToken    = ref(false)
     const loadingLogs     = ref(false)
+    const loadingTrigger  = ref(false)
 
     const errorStats    = ref<string | null>(null)
     const errorCalendar = ref<string | null>(null)
-    const errorToken    = ref<string | null>(null)
     const errorLogs     = ref<string | null>(null)
+    const errorTrigger  = ref<string | null>(null)
+
+    let _pollTimer: ReturnType<typeof setTimeout> | null = null
 
     // ── Actions ────────────────────────────────────────────
     async function fetchStats(): Promise<void> {
         loadingStats.value = true
         errorStats.value   = null
         try {
-            const res      = await dashboardApi.stats()
-            stats.value    = res.data
+            const res   = await dashboardApi.stats()
+            stats.value = res.data
         } catch {
             errorStats.value = '統計資料載入失敗，請稍後再試'
         } finally {
@@ -52,19 +54,6 @@ export const useDashboardStore = defineStore('dashboard', () => {
         }
     }
 
-    async function fetchTokenTrend(): Promise<void> {
-        loadingToken.value = true
-        errorToken.value   = null
-        try {
-            const res        = await dashboardApi.tokenTrend()
-            tokenTrend.value = res.data
-        } catch {
-            errorToken.value = 'Token 趨勢載入失敗，請稍後再試'
-        } finally {
-            loadingToken.value = false
-        }
-    }
-
     async function fetchLogs(): Promise<void> {
         loadingLogs.value = true
         errorLogs.value   = null
@@ -78,31 +67,75 @@ export const useDashboardStore = defineStore('dashboard', () => {
         }
     }
 
+    async function fetchTriggerStatus(): Promise<void> {
+        try {
+            const res      = await scraperApi.status()
+            trigger.value  = res.data
+        } catch {
+            // 靜默失敗，不影響主頁顯示
+        }
+    }
+
+    async function triggerScraper(): Promise<void> {
+        loadingTrigger.value = true
+        errorTrigger.value   = null
+        try {
+            const res     = await scraperApi.trigger()
+            trigger.value = res.data
+            _startPolling()
+        } catch (err: unknown) {
+            const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message
+            errorTrigger.value = msg ?? '觸發失敗，請稍後再試'
+        } finally {
+            loadingTrigger.value = false
+        }
+    }
+
+    function _startPolling(): void {
+        _stopPolling()
+        const poll = async () => {
+            await fetchTriggerStatus()
+            const s = trigger.value?.status
+            if (s === 'pending' || s === 'running') {
+                _pollTimer = setTimeout(poll, 5000)
+            } else {
+                // 完成後重整統計與日曆
+                fetchStats()
+                fetchCalendar()
+            }
+        }
+        _pollTimer = setTimeout(poll, 5000)
+    }
+
+    function _stopPolling(): void {
+        if (_pollTimer !== null) {
+            clearTimeout(_pollTimer)
+            _pollTimer = null
+        }
+    }
+
     async function fetchAll(): Promise<void> {
-        await Promise.all([
-            fetchStats(),
-            fetchCalendar(),
-            fetchTokenTrend(),
-        ])
+        await Promise.all([fetchStats(), fetchCalendar(), fetchTriggerStatus()])
     }
 
     return {
         stats,
         calendarData,
-        tokenTrend,
         logs,
+        trigger,
         loadingStats,
         loadingCalendar,
-        loadingToken,
         loadingLogs,
+        loadingTrigger,
         errorStats,
         errorCalendar,
-        errorToken,
         errorLogs,
+        errorTrigger,
         fetchStats,
         fetchCalendar,
-        fetchTokenTrend,
         fetchLogs,
+        fetchTriggerStatus,
+        triggerScraper,
         fetchAll,
     }
 })

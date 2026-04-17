@@ -18,14 +18,14 @@ python3 main.py >> scraper.log 2>&1
 
 echo "✅ 爬蟲執行完成: $(date '+%Y-%m-%d %H:%M:%S')" >> scraper.log
 
-# 執行 AI 分析 (輸出寫入 log)
-echo "▶ 開始產生 Gemini 報告..." >> scraper.log
-python3 summarize.py >> scraper.log 2>&1
-echo "✅ 報告產生完成: $(date '+%Y-%m-%d %H:%M:%S')" >> scraper.log
+# Gemini AI 分析暫停（Token 問題）；summarize.py 保留供日後恢復使用
+# echo "▶ 開始產生 Gemini 報告..." >> scraper.log
+# python3 summarize.py >> scraper.log 2>&1
+# echo "✅ 報告產生完成: $(date '+%Y-%m-%d %H:%M:%S')" >> scraper.log
 
-# 將產出的 JSON 與 Gemini 報告移到 data/ 目錄
+# 將產出的 JSON 移到 data/ 目錄
 mv travel_data_*.json data/ 2>/dev/null || true
-mv gemini_report_*.md data/ 2>/dev/null || true
+# mv gemini_report_*.md data/ 2>/dev/null || true
 
 # 只保留 log 最後 5000 行，避免檔案無限增長
 tail -n 5000 scraper.log > scraper.log.tmp && mv scraper.log.tmp scraper.log

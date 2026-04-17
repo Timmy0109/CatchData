@@ -57,6 +57,8 @@ services:
       - .env
     environment:
       - TZ=Asia/Taipei
+      - DB_HOST=postgres
+      - DB_PORT=5432
 
   # ── 3. PostgreSQL 17 ───────────────────────────────────────
   postgres:
@@ -126,12 +128,14 @@ services:
       - .env
     environment:
       - TZ=Asia/Taipei
+      - DB_HOST=postgres
+      - DB_PORT=5432
 
   # ── 6. Python Scraper Worker (含 Cron + Gemini ETL) ────────
   scraper:
     build:
-      context: ./docker/python
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: docker/python/Dockerfile
     container_name: travel_scraper
     restart: unless-stopped
     volumes:

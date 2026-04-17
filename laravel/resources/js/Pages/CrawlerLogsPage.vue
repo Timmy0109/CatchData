@@ -12,7 +12,6 @@ const headers = [
     { title: '關鍵字',   key: 'keyword',       sortable: false },
     { title: '狀態',     key: 'status_label',  sortable: false, align: 'center' as const },
     { title: '爬取筆數', key: 'total_rows',    sortable: true },
-    { title: 'Token',    key: 'token_used',    sortable: true },
     { title: '錯誤',     key: 'error_message', sortable: false, align: 'center' as const },
     { title: '執行時間', key: 'created_at',    sortable: true },
 ]
@@ -82,12 +81,6 @@ onMounted(() => store.fetchLogs())
 
                 <template #item.raw_table="{ item }">
                     <code class="text-caption">{{ item.raw_table }}</code>
-                </template>
-
-                <template #item.token_used="{ item }">
-                    <span :class="item.token_used > 5000 ? 'text-warning font-weight-bold' : ''">
-                        {{ item.token_used.toLocaleString() }}
-                    </span>
                 </template>
 
                 <template #item.error_message="{ item }">
