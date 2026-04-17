@@ -7,6 +7,8 @@ export interface ProductListParams {
     page?: number
     search?: string
     destination?: string
+    go_date?: string
+    go_date_end?: string
 }
 
 export const productsApi = {

@@ -6,10 +6,12 @@ import type { Product } from '@/types'
 const store = useProductStore()
 
 // ── 篩選狀態 ──────────────────────────────────────────────
-const search     = ref('')
-const filterDest = ref('')
-const page       = ref(1)
-const dialog     = ref(false)
+const search      = ref('')
+const filterDest  = ref('')
+const filterFrom  = ref('')
+const filterTo    = ref('')
+const page        = ref(1)
+const dialog      = ref(false)
 
 let debounceTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -26,6 +28,8 @@ function fetchWithFilters(): void {
         page:        page.value,
         search:      search.value || undefined,
         destination: filterDest.value || undefined,
+        go_date:     filterFrom.value || undefined,
+        go_date_end: filterTo.value || undefined,
     })
 }
 
@@ -96,6 +100,30 @@ onMounted(() => {
                             :items="destinationItems"
                             item-title="title"
                             item-value="value"
+                            variant="outlined"
+                            density="compact"
+                            hide-details
+                            clearable
+                            @update:model-value="fetchWithFilters"
+                        />
+                    </v-col>
+                    <v-col cols="12" md="2">
+                        <v-text-field
+                            v-model="filterFrom"
+                            label="出發日(起)"
+                            type="date"
+                            variant="outlined"
+                            density="compact"
+                            hide-details
+                            clearable
+                            @update:model-value="fetchWithFilters"
+                        />
+                    </v-col>
+                    <v-col cols="12" md="2">
+                        <v-text-field
+                            v-model="filterTo"
+                            label="出發日(迄)"
+                            type="date"
                             variant="outlined"
                             density="compact"
                             hide-details
