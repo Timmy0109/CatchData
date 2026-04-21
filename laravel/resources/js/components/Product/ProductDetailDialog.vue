@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // 1. imports
-import { useProductStore } from '@/stores/products'
+import { useProductStore }    from '@/stores/products'
+import type { ProductPrice }  from '@/types'
 
 // 2. Props & Emits
 const props = defineProps<{ modelValue: boolean }>()
@@ -13,6 +14,20 @@ const store = useProductStore()
 function close(): void {
     emit('update:modelValue', false)
     store.clearSelected()
+}
+
+function priceChangeColor(p: ProductPrice): string {
+    if (p.price_change === 'new')       return 'info'
+    if (p.price_change === 'decreased') return 'success'
+    if (p.price_change === 'unchanged') return 'warning'
+    return 'grey'
+}
+
+function priceChangeLabel(p: ProductPrice): string {
+    if (p.price_change === 'new')       return '新'
+    if (p.price_change === 'decreased') return '降價'
+    if (p.price_change === 'unchanged') return '未變'
+    return ''
 }
 </script>
 
@@ -62,6 +77,7 @@ function close(): void {
                         <tr>
                             <th>出發日期</th>
                             <th>價格 (TWD)</th>
+                            <th>狀態</th>
                             <th>剩餘座位</th>
                             <th>資料來源</th>
                         </tr>
@@ -69,8 +85,26 @@ function close(): void {
                     <tbody>
                         <tr v-for="p in store.selected.prices" :key="p.go_date">
                             <td>{{ p.go_date }}</td>
-                            <td class="text-success font-weight-bold">
-                                NT$ {{ p.price.toLocaleString() }}
+                            <td>
+                                <span class="font-weight-bold">
+                                    NT$ {{ p.price.toLocaleString() }}
+                                </span>
+                                <span
+                                    v-if="p.price_change === 'decreased' && p.previous_price"
+                                    class="ml-1 text-caption text-medium-emphasis text-decoration-line-through"
+                                >
+                                    {{ p.previous_price.toLocaleString() }}
+                                </span>
+                            </td>
+                            <td>
+                                <v-chip
+                                    v-if="p.price_change"
+                                    size="x-small"
+                                    :color="priceChangeColor(p)"
+                                    variant="tonal"
+                                >
+                                    {{ priceChangeLabel(p) }}
+                                </v-chip>
                             </td>
                             <td>{{ p.seats_available }}</td>
                             <td>
@@ -78,7 +112,7 @@ function close(): void {
                             </td>
                         </tr>
                         <tr v-if="!store.selected.prices?.length">
-                            <td colspan="4" class="text-center text-medium-emphasis">
+                            <td colspan="5" class="text-center text-medium-emphasis">
                                 暫無價格資料
                             </td>
                         </tr>

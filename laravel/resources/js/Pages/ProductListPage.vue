@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useProductStore }      from '@/stores/products'
 import ProductDetailDialog      from '@/components/Product/ProductDetailDialog.vue'
-import type { Product }         from '@/types'
+import type { Product, ProductPrice } from '@/types'
 
 const store = useProductStore()
 
@@ -39,7 +39,7 @@ const headers = [
     { title: '商品名稱',   key: 'product_name',  sortable: false },
     { title: '目的地',     key: 'destination',   sortable: false },
     { title: '最低報價',   key: 'lowest_price',  sortable: false },
-    { title: '近期出發日', key: 'prices',        sortable: false },
+    { title: '出發日期',   key: 'prices',        sortable: false },
     { title: '覆蓋',       key: 'admin_override', sortable: false, align: 'center' as const },
     { title: '',           key: 'actions',       sortable: false, align: 'end' as const },
 ]
@@ -50,13 +50,18 @@ const destinationItems = computed(() => [
     ...store.destinations.map(d => ({ title: d, value: d })),
 ])
 
-// ── 報價顏色 ──────────────────────────────────────────────
-function priceColor(price: number, lowest: number | null): string {
-    if (!lowest) return 'grey'
-    const ratio = price / lowest
-    if (ratio <= 1.05) return 'success'
-    if (ratio <= 1.15) return 'warning'
-    return 'error'
+// ── 出發日 chip 樣式 ──────────────────────────────────────
+function chipColor(p: ProductPrice): string {
+    if (p.price_change === 'new')       return 'info'
+    if (p.price_change === 'decreased') return 'success'
+    if (p.price_change === 'unchanged') return 'warning'
+    return 'grey'
+}
+
+function chipIcon(p: ProductPrice): string | undefined {
+    if (p.price_change === 'new')       return 'mdi-new-box'
+    if (p.price_change === 'decreased') return 'mdi-arrow-down'
+    return undefined
 }
 
 // ── 詳情 Dialog ───────────────────────────────────────────
@@ -191,10 +196,15 @@ onMounted(() => {
                             v-for="p in item.prices.slice(0, 4)"
                             :key="p.go_date"
                             size="x-small"
-                            :color="priceColor(p.price, item.lowest_price)"
+                            :color="chipColor(p)"
+                            :prepend-icon="chipIcon(p)"
                             variant="tonal"
                         >
                             {{ p.go_date.slice(5) }} ・ {{ p.price.toLocaleString() }}
+                            <span
+                                v-if="p.price_change === 'decreased' && p.previous_price"
+                                class="ml-1 text-decoration-line-through opacity-60"
+                            >{{ p.previous_price.toLocaleString() }}</span>
                         </v-chip>
                         <v-chip v-if="item.prices.length > 4" size="x-small" variant="outlined">
                             +{{ item.prices.length - 4 }}

@@ -31,11 +31,15 @@ export interface PaginationLinks {
 }
 
 // ── 商品 ──────────────────────────────────────────────────────
+export type PriceChangeStatus = 'new' | 'decreased' | 'unchanged' | null
+
 export interface ProductPrice {
     go_date: string
     price: number
     seats_available: number
     source_table?: string
+    price_change: PriceChangeStatus
+    previous_price: number | null
 }
 
 export interface Product {

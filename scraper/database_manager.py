@@ -250,7 +250,12 @@ class RollingDatabaseManager:
         seats: int,
         source_table: str,
     ) -> None:
-        """同日期低價優先策略寫入價格。
+        """同日期低價優先策略寫入價格，並記錄價格變化狀態。
+
+        price_change 語意：
+          'new'       — 首次出現的出發日期
+          'decreased' — 新價格低於原價（previous_price 儲存舊值）
+          'unchanged' — 新價格 >= 原價，價格未變動
 
         Args:
             product_id:   products.id 外鍵。
@@ -265,15 +270,27 @@ class RollingDatabaseManager:
         sql = """
             INSERT INTO product_prices
                 (product_id, product_code, go_date,
-                 price, seats_available, source_table)
+                 price, seats_available, source_table,
+                 price_change, previous_price)
             VALUES (%(pid)s, %(code)s, %(date)s,
-                    %(price)s, %(seats)s, %(src)s)
+                    %(price)s, %(seats)s, %(src)s,
+                    'new', NULL)
             ON CONFLICT (product_code, go_date) DO UPDATE SET
-                price           = EXCLUDED.price,
-                seats_available = EXCLUDED.seats_available,
+                price           = CASE
+                    WHEN product_prices.price > EXCLUDED.price THEN EXCLUDED.price
+                    ELSE product_prices.price
+                END,
+                seats_available = CASE
+                    WHEN product_prices.price > EXCLUDED.price THEN EXCLUDED.seats_available
+                    ELSE product_prices.seats_available
+                END,
                 source_table    = EXCLUDED.source_table,
+                previous_price  = product_prices.price,
+                price_change    = CASE
+                    WHEN product_prices.price > EXCLUDED.price THEN 'decreased'
+                    ELSE 'unchanged'
+                END,
                 updated_at      = NOW()
-            WHERE product_prices.price > EXCLUDED.price
         """
         with self._conn() as conn:
             with conn.cursor() as cur:

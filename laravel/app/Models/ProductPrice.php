@@ -16,12 +16,14 @@ class ProductPrice extends Model
     protected $fillable = [
         'product_id', 'product_code', 'go_date',
         'price', 'seats_available', 'source_table',
+        'price_change', 'previous_price',
     ];
 
     protected $casts = [
         'go_date'         => 'date',
         'price'           => 'integer',
         'seats_available' => 'integer',
+        'previous_price'  => 'integer',
     ];
 
     // ── 關聯 ──────────────────────────────────────────────
