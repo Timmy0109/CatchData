@@ -277,16 +277,22 @@ class RollingDatabaseManager:
                     'new', NULL)
             ON CONFLICT (product_code, go_date) DO UPDATE SET
                 price           = CASE
+                    WHEN product_prices.admin_override THEN product_prices.price
                     WHEN product_prices.price > EXCLUDED.price THEN EXCLUDED.price
                     ELSE product_prices.price
                 END,
                 seats_available = CASE
+                    WHEN product_prices.admin_override THEN product_prices.seats_available
                     WHEN product_prices.price > EXCLUDED.price THEN EXCLUDED.seats_available
                     ELSE product_prices.seats_available
                 END,
                 source_table    = EXCLUDED.source_table,
-                previous_price  = product_prices.price,
+                previous_price  = CASE
+                    WHEN product_prices.admin_override THEN product_prices.previous_price
+                    ELSE product_prices.price
+                END,
                 price_change    = CASE
+                    WHEN product_prices.admin_override THEN product_prices.price_change
                     WHEN product_prices.price > EXCLUDED.price THEN 'decreased'
                     ELSE 'unchanged'
                 END,

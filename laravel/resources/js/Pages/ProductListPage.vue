@@ -40,6 +40,7 @@ const headers = [
     { title: '目的地',     key: 'destination',   sortable: false },
     { title: '最低報價',   key: 'lowest_price',  sortable: false },
     { title: '出發日期',   key: 'prices',        sortable: false },
+    { title: '狀態',       key: 'is_active',      sortable: false, align: 'center' as const },
     { title: '覆蓋',       key: 'admin_override', sortable: false, align: 'center' as const },
     { title: '',           key: 'actions',       sortable: false, align: 'end' as const },
 ]
@@ -213,6 +214,16 @@ onMounted(() => {
                             +{{ item.prices.length - 4 }}
                         </v-chip>
                     </div>
+                </template>
+
+                <template #item.is_active="{ item }">
+                    <v-chip
+                        size="x-small"
+                        :color="item.is_active ? 'success' : 'error'"
+                        variant="tonal"
+                    >
+                        {{ item.is_active ? '上架' : '下架' }}
+                    </v-chip>
                 </template>
 
                 <template #item.admin_override="{ item }">

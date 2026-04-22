@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\ListProductRequest;
 use App\Http\Requests\Api\OverrideProductRequest;
 use App\Http\Requests\Api\ShowProductRequest;
+use App\Http\Resources\ProductPriceResource;
 use App\Http\Resources\ProductResource;
 use App\Services\ProductService;
 use Illuminate\Http\JsonResponse;
@@ -40,6 +41,17 @@ class ProductController extends Controller
         return new ProductResource(
             $this->productService->findByCode($code, $request)
         );
+    }
+
+    /** PATCH /api/v1/products/{code}/active — 切換上下架狀態 */
+    public function toggleActive(string $code): JsonResponse
+    {
+        $product = $this->productService->toggleActive($code);
+
+        return response()->json([
+            'success'   => true,
+            'is_active' => $product->is_active,
+        ]);
     }
 
     /** PATCH /api/v1/products/{code}/override — 管理者手動覆蓋 */

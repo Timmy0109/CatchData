@@ -34,12 +34,15 @@ export interface PaginationLinks {
 export type PriceChangeStatus = 'new' | 'decreased' | 'unchanged' | null
 
 export interface ProductPrice {
+    id: number
     go_date: string
     price: number
     seats_available: number
     source_table?: string
     price_change: PriceChangeStatus
     previous_price: number | null
+    admin_override: boolean
+    deleted_at: string | null
 }
 
 export interface Product {
@@ -50,6 +53,7 @@ export interface Product {
     destination: string | null
     duration_days: number | null
     airline: string | null
+    is_active: boolean
     lowest_price: number | null
     admin_override: boolean
     override_note?: string | null

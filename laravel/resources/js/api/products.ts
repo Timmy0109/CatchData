@@ -1,7 +1,8 @@
 import axios from 'axios'
-import type { ApiResponse, PaginatedResponse, Product } from '@/types'
+import type { ApiResponse, PaginatedResponse, Product, ProductPrice } from '@/types'
 
-const BASE = '/api/v1/products'
+const BASE       = '/api/v1/products'
+const PRICE_BASE = '/api/v1/product-prices'
 
 export interface ProductListParams {
     page?: number
@@ -29,6 +30,13 @@ export const productsApi = {
         return axios.get<{ data: Product }>(`${BASE}/${code}`, { params }).then(r => r.data)
     },
 
+    /** 切換上下架狀態 */
+    toggleActive(code: string): Promise<ApiResponse<{ is_active: boolean }>> {
+        return axios
+            .patch<ApiResponse<{ is_active: boolean }>>(`${BASE}/${code}/active`)
+            .then(r => r.data)
+    },
+
     /** 管理者覆蓋 */
     override(
         code: string,
@@ -36,6 +44,25 @@ export const productsApi = {
     ): Promise<ApiResponse<null>> {
         return axios
             .patch<ApiResponse<null>>(`${BASE}/${code}/override`, payload)
+            .then(r => r.data)
+    },
+}
+
+export const productPricesApi = {
+    /** 管理者調整單筆報價（price / seats_available） */
+    update(
+        id: number,
+        payload: { price?: number; seats_available?: number },
+    ): Promise<{ data: ProductPrice }> {
+        return axios
+            .patch<{ data: ProductPrice }>(`${PRICE_BASE}/${id}`, payload)
+            .then(r => r.data)
+    },
+
+    /** 切換單筆報價上下架（SoftDelete / Restore） */
+    toggleActive(id: number): Promise<{ data: ProductPrice }> {
+        return axios
+            .patch<{ data: ProductPrice }>(`${PRICE_BASE}/${id}/active`)
             .then(r => r.data)
     },
 }

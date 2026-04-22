@@ -5,7 +5,9 @@ namespace App\Services;
 use App\Http\Requests\Api\ListProductRequest;
 use App\Http\Requests\Api\OverrideProductRequest;
 use App\Http\Requests\Api\ShowProductRequest;
+use App\Http\Requests\Api\UpdateProductPriceRequest;
 use App\Models\Product;
+use App\Models\ProductPrice;
 use Illuminate\Pagination\LengthAwarePaginator;
 
 class ProductService
@@ -34,7 +36,7 @@ class ProductService
                   ->orderBy('go_date')
                   ->limit(self::PRICE_PREVIEW_LIMIT);
             },
-        ])->active();
+        ]);
 
         // 關鍵字搜尋
         if ($search = $request->string('search')->trim()->value()) {
@@ -77,7 +79,7 @@ class ProductService
 
         return Product::with([
             'prices' => function ($q) use ($goDate, $dateEnd) {
-                $q->whereNull('deleted_at')
+                $q->withTrashed()
                   ->where('go_date', '>=', $goDate ?? now()->toDateString())
                   ->when($dateEnd, fn ($q) => $q->where('go_date', '<=', $dateEnd))
                   ->orderBy('go_date');
@@ -105,6 +107,59 @@ class ProductService
         ]);
 
         return $product->fresh();
+    }
+
+    /**
+     * 切換商品上下架狀態。
+     *
+     * @param  string  $code
+     * @return Product
+     */
+    public function toggleActive(string $code): Product
+    {
+        $product = Product::where('product_code', $code)->firstOrFail();
+        $product->update(['is_active' => ! $product->is_active]);
+
+        return $product->fresh();
+    }
+
+    /**
+     * 管理者手動調整單筆報價（price / seats_available），並鎖定防爬蟲覆蓋。
+     *
+     * @param  int                       $priceId
+     * @param  UpdateProductPriceRequest $request
+     * @return ProductPrice
+     */
+    public function updatePrice(int $priceId, UpdateProductPriceRequest $request): ProductPrice
+    {
+        $price = ProductPrice::withTrashed()->findOrFail($priceId);
+
+        $price->update([
+            'price'           => $request->integer('price', $price->price),
+            'seats_available' => $request->integer('seats_available', $price->seats_available),
+            'admin_override'  => true,
+        ]);
+
+        return ProductPrice::withTrashed()->find($price->id) ?? $price;
+    }
+
+    /**
+     * 切換單筆報價的上下架狀態（SoftDelete / Restore）。
+     *
+     * @param  int  $priceId
+     * @return ProductPrice
+     */
+    public function togglePriceActive(int $priceId): ProductPrice
+    {
+        $price = ProductPrice::withTrashed()->findOrFail($priceId);
+
+        if ($price->trashed()) {
+            $price->restore();
+        } else {
+            $price->delete();
+        }
+
+        return $price->refresh();
     }
 
     /**

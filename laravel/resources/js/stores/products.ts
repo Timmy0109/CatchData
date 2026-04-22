@@ -1,9 +1,9 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
-import { productsApi, type ProductListParams } from '@/api/products'
+import { productsApi, productPricesApi, type ProductListParams } from '@/api/products'
+import type { PaginationMeta, Product } from '@/types'
 
 type DateParams = Pick<ProductListParams, 'go_date' | 'go_date_end'>
-import type { PaginationMeta, Product } from '@/types'
 
 export const useProductStore = defineStore('products', () => {
     // ── State ──────────────────────────────────────────────
@@ -65,6 +65,33 @@ export const useProductStore = defineStore('products', () => {
         // 覆蓋成功後重新拉取清單（保持當前頁/篩選條件由 Page 元件處理）
     }
 
+    async function toggleActive(code: string): Promise<void> {
+        const res = await productsApi.toggleActive(code)
+        // 同步更新列表中對應商品的 is_active
+        const target = products.value.find(p => p.product_code === code)
+        if (target) target.is_active = res.data.is_active
+        if (selected.value?.product_code === code) selected.value.is_active = res.data.is_active
+    }
+
+    async function updatePrice(
+        id: number,
+        payload: { price?: number; seats_available?: number },
+    ): Promise<void> {
+        const res = await productPricesApi.update(id, payload)
+        if (selected.value) {
+            const idx = selected.value.prices.findIndex(p => p.id === id)
+            if (idx !== -1) selected.value.prices[idx] = res.data
+        }
+    }
+
+    async function togglePriceActive(id: number): Promise<void> {
+        const res = await productPricesApi.toggleActive(id)
+        if (selected.value) {
+            const idx = selected.value.prices.findIndex(p => p.id === id)
+            if (idx !== -1) selected.value.prices[idx] = res.data
+        }
+    }
+
     function clearSelected(): void {
         selected.value = null
     }
@@ -80,6 +107,9 @@ export const useProductStore = defineStore('products', () => {
         fetchProducts,
         fetchDestinations,
         fetchDetail,
+        toggleActive,
+        updatePrice,
+        togglePriceActive,
         overrideProduct,
         clearSelected,
     }

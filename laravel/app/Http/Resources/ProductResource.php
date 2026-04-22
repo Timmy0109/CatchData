@@ -17,6 +17,7 @@ class ProductResource extends JsonResource
             'destination'    => $this->destination,
             'duration_days'  => $this->duration_days,
             'airline'        => $this->airline,
+            'is_active'      => $this->is_active,
             'lowest_price'   => $this->lowest_price,
             'admin_override' => $this->admin_override,
             'override_note'  => $this->when($this->admin_override, $this->override_note),
