@@ -66,7 +66,10 @@ function chipIcon(p: ProductPrice): string | undefined {
 
 // ── 詳情 Dialog ───────────────────────────────────────────
 async function openDetail(_event: unknown, { item }: { item: Product }): Promise<void> {
-    await store.fetchDetail(item.product_code)
+    await store.fetchDetail(item.product_code, {
+        go_date:     filterFrom.value || undefined,
+        go_date_end: filterTo.value   || undefined,
+    })
     dialog.value = true
 }
 

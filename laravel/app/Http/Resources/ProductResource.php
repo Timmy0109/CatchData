@@ -20,11 +20,11 @@ class ProductResource extends JsonResource
             'lowest_price'   => $this->lowest_price,
             'admin_override' => $this->admin_override,
             'override_note'  => $this->when($this->admin_override, $this->override_note),
-            // 列表頁只載入 upcomingPrices，詳情頁載入完整 prices
+            // 列表頁載入 upcomingPrices，詳情頁載入 prices；用 relationLoaded() 判斷避免 MissingValue 問題
             'prices'         => ProductPriceResource::collection(
-                $this->whenLoaded('upcomingPrices', $this->upcomingPrices)
-                ?? $this->whenLoaded('prices', $this->prices)
-                ?? collect()
+                $this->relationLoaded('upcomingPrices')
+                    ? $this->upcomingPrices
+                    : ($this->relationLoaded('prices') ? $this->prices : collect())
             ),
         ];
     }

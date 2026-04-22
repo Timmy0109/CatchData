@@ -24,9 +24,9 @@ export const productsApi = {
             .then(r => r.data)
     },
 
-    /** 商品詳情 */
-    show(code: string): Promise<{ data: Product }> {
-        return axios.get<{ data: Product }>(`${BASE}/${code}`).then(r => r.data)
+    /** 商品詳情（可傳入日期範圍，只取該範圍內的報價） */
+    show(code: string, params?: Pick<ProductListParams, 'go_date' | 'go_date_end'>): Promise<{ data: Product }> {
+        return axios.get<{ data: Product }>(`${BASE}/${code}`, { params }).then(r => r.data)
     },
 
     /** 管理者覆蓋 */

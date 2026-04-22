@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Http\Requests\Api\ListProductRequest;
 use App\Http\Requests\Api\OverrideProductRequest;
+use App\Http\Requests\Api\ShowProductRequest;
 use App\Models\Product;
 use Illuminate\Pagination\LengthAwarePaginator;
 
@@ -62,15 +63,25 @@ class ProductService
     }
 
     /**
-     * 取得商品詳情（含完整未來出發日報價）。
+     * 取得商品詳情（含報價列表）。
+     * 若傳入日期範圍，只回傳該範圍內的報價；否則回傳全部未來報價。
      *
-     * @param  string  $code  商品代碼
+     * @param  string              $code
+     * @param  ShowProductRequest  $request
      * @return Product
      */
-    public function findByCode(string $code): Product
+    public function findByCode(string $code, ShowProductRequest $request): Product
     {
+        $goDate  = $request->string('go_date')->trim()->value() ?: null;
+        $dateEnd = $request->string('go_date_end')->trim()->value() ?: null;
+
         return Product::with([
-            'prices' => fn ($q) => $q->upcoming()->orderBy('go_date'),
+            'prices' => function ($q) use ($goDate, $dateEnd) {
+                $q->whereNull('deleted_at')
+                  ->where('go_date', '>=', $goDate ?? now()->toDateString())
+                  ->when($dateEnd, fn ($q) => $q->where('go_date', '<=', $dateEnd))
+                  ->orderBy('go_date');
+            },
         ])
             ->where('product_code', $code)
             ->firstOrFail();

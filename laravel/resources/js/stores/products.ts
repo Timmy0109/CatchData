@@ -1,6 +1,8 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { productsApi, type ProductListParams } from '@/api/products'
+
+type DateParams = Pick<ProductListParams, 'go_date' | 'go_date_end'>
 import type { PaginationMeta, Product } from '@/types'
 
 export const useProductStore = defineStore('products', () => {
@@ -45,10 +47,10 @@ export const useProductStore = defineStore('products', () => {
         }
     }
 
-    async function fetchDetail(code: string): Promise<void> {
+    async function fetchDetail(code: string, dateParams?: DateParams): Promise<void> {
         loadingDetail.value = true
         try {
-            const res      = await productsApi.show(code)
+            const res      = await productsApi.show(code, dateParams)
             selected.value = res.data
         } finally {
             loadingDetail.value = false

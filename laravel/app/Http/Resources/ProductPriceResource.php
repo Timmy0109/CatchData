@@ -13,6 +13,8 @@ class ProductPriceResource extends JsonResource
             'go_date'         => $this->go_date->toDateString(),
             'price'           => $this->price,
             'seats_available' => $this->seats_available,
+            'price_change'    => $this->price_change,
+            'previous_price'  => $this->previous_price,
             'source_table'    => $this->when(
                 $request->routeIs('products.show'),
                 $this->source_table

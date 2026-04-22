@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\ListProductRequest;
 use App\Http\Requests\Api\OverrideProductRequest;
+use App\Http\Requests\Api\ShowProductRequest;
 use App\Http\Resources\ProductResource;
 use App\Services\ProductService;
 use Illuminate\Http\JsonResponse;
@@ -33,11 +34,11 @@ class ProductController extends Controller
         ]);
     }
 
-    /** GET /api/v1/products/{code} — 商品詳情 + 完整報價列表 */
-    public function show(string $code): ProductResource
+    /** GET /api/v1/products/{code} — 商品詳情 + 報價列表（支援日期範圍篩選） */
+    public function show(ShowProductRequest $request, string $code): ProductResource
     {
         return new ProductResource(
-            $this->productService->findByCode($code)
+            $this->productService->findByCode($code, $request)
         );
     }
 
