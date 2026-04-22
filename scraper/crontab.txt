@@ -1,0 +1,10 @@
+# 每天 08:00 及 21:00 台灣時間執行爬蟲
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
+
+0 8,21 * * * root . /etc/environment; cd /app && bash run_scraper.sh >> /app/scraper.log 2>&1
+
+# 每分鐘檢查手動觸發任務
+* * * * * root . /etc/environment; cd /app && python3 check_manual_trigger.py >> /app/scraper.log 2>&1
+
+# 結尾需要換行

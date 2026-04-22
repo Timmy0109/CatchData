@@ -1,0 +1,261 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import { useProductStore }      from '@/stores/products'
+import ProductDetailDialog      from '@/components/Product/ProductDetailDialog.vue'
+import type { Product, ProductPrice } from '@/types'
+
+const store = useProductStore()
+
+// ── 篩選狀態 ──────────────────────────────────────────────
+const search      = ref('')
+const filterDest  = ref('')
+const filterFrom  = ref('')
+const filterTo    = ref('')
+const page        = ref(1)
+const dialog      = ref(false)
+
+let debounceTimer: ReturnType<typeof setTimeout> | null = null
+
+function debouncedFetch(): void {
+    if (debounceTimer) clearTimeout(debounceTimer)
+    debounceTimer = setTimeout(() => {
+        page.value = 1
+        fetchWithFilters()
+    }, 400)
+}
+
+function fetchWithFilters(): void {
+    store.fetchProducts({
+        page:        page.value,
+        search:      search.value || undefined,
+        destination: filterDest.value || undefined,
+        go_date:     filterFrom.value || undefined,
+        go_date_end: filterTo.value || undefined,
+    })
+}
+
+// ── 表格欄位 ──────────────────────────────────────────────
+const headers = [
+    { title: '商品名稱',   key: 'product_name',  sortable: false },
+    { title: '目的地',     key: 'destination',   sortable: false },
+    { title: '最低報價',   key: 'lowest_price',  sortable: false },
+    { title: '出發日期',   key: 'prices',        sortable: false },
+    { title: '狀態',       key: 'is_active',      sortable: false, align: 'center' as const },
+    { title: '覆蓋',       key: 'admin_override', sortable: false, align: 'center' as const },
+    { title: '',           key: 'actions',       sortable: false, align: 'end' as const },
+]
+
+// ── 目的地選單 ────────────────────────────────────────────
+const destinationItems = computed(() => [
+    { title: '全部', value: '' },
+    ...store.destinations.map(d => ({ title: d, value: d })),
+])
+
+// ── 出發日 chip 樣式 ──────────────────────────────────────
+function chipColor(p: ProductPrice): string {
+    if (p.price_change === 'new')       return 'info'
+    if (p.price_change === 'decreased') return 'success'
+    if (p.price_change === 'unchanged') return 'warning'
+    return 'grey'
+}
+
+function chipIcon(p: ProductPrice): string | undefined {
+    if (p.price_change === 'new')       return 'mdi-new-box'
+    if (p.price_change === 'decreased') return 'mdi-arrow-down'
+    return undefined
+}
+
+// ── 詳情 Dialog ───────────────────────────────────────────
+async function openDetail(_event: unknown, { item }: { item: Product }): Promise<void> {
+    await store.fetchDetail(item.product_code, {
+        go_date:     filterFrom.value || undefined,
+        go_date_end: filterTo.value   || undefined,
+    })
+    dialog.value = true
+}
+
+
+onMounted(() => {
+    fetchWithFilters()
+    store.fetchDestinations()
+})
+</script>
+
+<template>
+    <div>
+        <!-- ── 篩選列 ─────────────────────────────────────── -->
+        <v-card class="mb-4">
+            <v-card-text>
+                <v-row align="center" dense>
+                    <v-col cols="12" md="5">
+                        <v-text-field
+                            v-model="search"
+                            label="搜尋商品名稱 / 關鍵字 / 目的地"
+                            prepend-inner-icon="mdi-magnify"
+                            variant="outlined"
+                            density="compact"
+                            clearable
+                            hide-details
+                            @update:model-value="debouncedFetch"
+                        />
+                    </v-col>
+                    <v-col cols="12" md="3">
+                        <v-select
+                            v-model="filterDest"
+                            label="目的地篩選"
+                            :items="destinationItems"
+                            item-title="title"
+                            item-value="value"
+                            variant="outlined"
+                            density="compact"
+                            hide-details
+                            clearable
+                            @update:model-value="fetchWithFilters"
+                        />
+                    </v-col>
+                    <v-col cols="12" md="2">
+                        <v-text-field
+                            v-model="filterFrom"
+                            label="出發日(起)"
+                            type="date"
+                            variant="outlined"
+                            density="compact"
+                            hide-details
+                            clearable
+                            @update:model-value="fetchWithFilters"
+                        />
+                    </v-col>
+                    <v-col cols="12" md="2">
+                        <v-text-field
+                            v-model="filterTo"
+                            label="出發日(迄)"
+                            type="date"
+                            variant="outlined"
+                            density="compact"
+                            hide-details
+                            clearable
+                            @update:model-value="fetchWithFilters"
+                        />
+                    </v-col>
+                    <v-col cols="auto">
+                        <v-btn
+                            color="primary"
+                            prepend-icon="mdi-refresh"
+                            :loading="store.loading"
+                            @click="fetchWithFilters"
+                        >
+                            重新載入
+                        </v-btn>
+                    </v-col>
+                </v-row>
+            </v-card-text>
+        </v-card>
+
+        <!-- ── 商品資料表 ──────────────────────────────────── -->
+        <v-card>
+            <v-card-title class="pa-4">
+                <v-icon class="mr-2" color="primary">mdi-package-variant</v-icon>
+                商品列表
+                <v-chip class="ml-2" size="small" color="primary" variant="tonal">
+                    {{ store.meta.total }} 筆
+                </v-chip>
+            </v-card-title>
+            <v-divider />
+
+            <v-data-table
+                :headers="headers"
+                :items="store.products"
+                :loading="store.loading"
+                item-value="product_code"
+                hover
+                @click:row="openDetail"
+            >
+                <template #item.product_name="{ item }">
+                    <div class="font-weight-medium">{{ item.product_name }}</div>
+                    <div class="text-caption text-medium-emphasis">{{ item.product_code }}</div>
+                </template>
+
+                <template #item.destination="{ item }">
+                    <v-chip v-if="item.destination" size="small" color="accent" variant="tonal">
+                        {{ item.destination }}
+                    </v-chip>
+                    <span v-if="item.duration_days" class="text-caption ml-1">
+                        {{ item.duration_days }}天
+                    </span>
+                </template>
+
+                <template #item.lowest_price="{ item }">
+                    <span
+                        v-if="item.lowest_price"
+                        class="text-success font-weight-bold text-body-2"
+                    >
+                        NT$ {{ item.lowest_price.toLocaleString() }}
+                    </span>
+                    <span v-else class="text-medium-emphasis">—</span>
+                </template>
+
+                <template #item.prices="{ item }">
+                    <div class="d-flex flex-wrap ga-1 py-1">
+                        <v-chip
+                            v-for="p in item.prices.slice(0, 4)"
+                            :key="p.go_date"
+                            size="x-small"
+                            :color="chipColor(p)"
+                            :prepend-icon="chipIcon(p)"
+                            variant="tonal"
+                        >
+                            {{ p.go_date.slice(5) }} ・ {{ p.price.toLocaleString() }}
+                            <span
+                                v-if="p.price_change === 'decreased' && p.previous_price"
+                                class="ml-1 text-decoration-line-through opacity-60"
+                            >{{ p.previous_price.toLocaleString() }}</span>
+                        </v-chip>
+                        <v-chip v-if="item.prices.length > 4" size="x-small" variant="outlined">
+                            +{{ item.prices.length - 4 }}
+                        </v-chip>
+                    </div>
+                </template>
+
+                <template #item.is_active="{ item }">
+                    <v-chip
+                        size="x-small"
+                        :color="item.is_active ? 'success' : 'error'"
+                        variant="tonal"
+                    >
+                        {{ item.is_active ? '上架' : '下架' }}
+                    </v-chip>
+                </template>
+
+                <template #item.admin_override="{ item }">
+                    <v-icon v-if="item.admin_override" color="warning" size="18">
+                        mdi-pencil-circle
+                    </v-icon>
+                </template>
+
+                <template #item.actions="{ item }">
+                    <v-btn
+                        icon="mdi-eye"
+                        size="small"
+                        variant="text"
+                        color="primary"
+                        @click.stop="openDetail(null, { item })"
+                    />
+                </template>
+            </v-data-table>
+
+            <v-divider />
+            <div class="d-flex justify-end pa-3">
+                <v-pagination
+                    v-model="page"
+                    :length="store.meta.last_page"
+                    rounded
+                    density="compact"
+                    @update:model-value="fetchWithFilters"
+                />
+            </div>
+        </v-card>
+
+        <!-- ── 商品詳情 Dialog ────────────────────────────── -->
+        <ProductDetailDialog v-model="dialog" />
+    </div>
+</template>

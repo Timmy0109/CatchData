@@ -1,0 +1,14 @@
+# ── 避免將不必要的檔案複製進 Docker 映像 ────────────────
+.git
+.gitignore
+.env
+node_modules
+laravel/node_modules
+laravel/vendor
+laravel/storage/logs/*
+laravel/.env
+scraper/data
+*.log
+*.md
+Makefile
+docker/

@@ -1,0 +1,457 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Travel System — 管理後台預覽</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet"/>
+<link href="https://cdn.jsdelivr.net/npm/vuetify@3.6.0/dist/vuetify.min.css" rel="stylesheet"/>
+<link href="https://cdn.jsdelivr.net/npm/@mdi/font@7.4.47/css/materialdesignicons.min.css" rel="stylesheet"/>
+<style>
+  * { font-family: 'Noto Sans TC', sans-serif; }
+  .crawler-grid { display:grid; grid-template-columns:repeat(14,1fr); gap:5px; }
+  .crawler-cell { aspect-ratio:1; }
+  .cell-inner {
+    width:100%; height:100%; border-radius:8px;
+    display:flex; flex-direction:column; align-items:center;
+    justify-content:center; cursor:default; font-size:11px;
+    transition:transform .15s;
+  }
+  .cell-inner:hover { transform:scale(1.1); }
+  .date-lbl { font-weight:700; }
+  .row-lbl  { font-size:9px; opacity:.75; }
+  .cell-ok  { background:#C8E6C9; color:#1B5E20; }
+  .cell-err { background:#FFCDD2; color:#B71C1C; }
+  .cell-run { background:#FFF9C4; color:#F57F17; }
+  .cell-nil { background:#ECEFF1; color:#90A4AE; }
+  .leg-dot  { width:12px; height:12px; border-radius:3px; display:inline-block; }
+  .token-svg { width:100%; height:140px; display:block; }
+  .token-x   { display:flex; justify-content:space-between; padding:4px 10px 0; }
+  .price-badge {
+    display:inline-block; padding:2px 7px; border-radius:20px;
+    font-size:11px; font-weight:600; margin:2px;
+  }
+  .badge-low  { background:#E8F5E9; color:#2E7D32; }
+  .badge-mid  { background:#FFF8E1; color:#F57F17; }
+  .badge-high { background:#FFEBEE; color:#C62828; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/vue@3.4.27/dist/vue.global.prod.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/vuetify@3.6.0/dist/vuetify.min.js"></script>
+<script>
+const { createApp, ref, computed } = Vue
+const { createVuetify } = Vuetify
+
+// ── Mock 資料 ───────────────────────────────────────────────
+function genCalendar() {
+  const days = []
+  for (let i = 13; i >= 0; i--) {
+    const d = new Date(); d.setDate(d.getDate() - i)
+    const status = i === 0 ? 0 : i > 11 ? -1 : Math.random() > .1 ? 1 : 2
+    days.push({
+      date: d.toISOString().slice(0,10),
+      raw_table: `raw_travel_data_${d.toISOString().slice(0,10).replace(/-/g,'')}`,
+      total_rows: status >= 1 ? Math.floor(Math.random()*200+50) : 0,
+      token_used: status >= 1 ? Math.floor(Math.random()*8000+2000) : 0,
+      status,
+      status_label: {'-1':'未執行','0':'執行中','1':'成功','2':'失敗'}[status] || '—',
+    })
+  }
+  return days
+}
+
+function genTokenTrend() {
+  const arr = []
+  for (let i = 29; i >= 0; i--) {
+    const d = new Date(); d.setDate(d.getDate() - i)
+    arr.push({ date: d.toISOString().slice(0,10), token_used: Math.floor(Math.random()*15000+2000) })
+  }
+  return arr
+}
+
+const PRODUCTS = [
+  { code:'LP-TYO-5D', name:'樂桃東京計畫旅遊票5日', dest:'東京', airline:'樂桃航空', days:5,
+    prices:[{d:'05/10',p:12800},{d:'05/17',p:11900},{d:'05/24',p:13200},{d:'05/31',p:11500}] },
+  { code:'LP-OSA-5D', name:'旅天下樂桃大阪旅遊計劃票5日', dest:'大阪', airline:'樂桃航空', days:5,
+    prices:[{d:'05/12',p:11200},{d:'05/19',p:10800},{d:'05/26',p:12500}] },
+  { code:'GIT-OKI-5D', name:'GIT沖繩計畫旅遊票5日', dest:'沖繩', airline:'虎航', days:5,
+    prices:[{d:'05/11',p:9800},{d:'05/18',p:9500},{d:'05/25',p:10200},{d:'06/01',p:9200}] },
+  { code:'GIT-OKI-4D', name:'GIT沖繩計畫旅遊票4日', dest:'沖繩', airline:'虎航', days:4,
+    prices:[{d:'05/13',p:8900},{d:'05/20',p:8600},{d:'05/27',p:9300}] },
+  { code:'VZ-IVA-4D', name:'虎航石垣島計畫旅遊票4日', dest:'石垣島', airline:'虎航', days:4,
+    prices:[{d:'05/14',p:10500},{d:'05/21',p:10100}] },
+  { code:'COOL-ICN-5D', name:'首爾計畫旅遊票5D(酷航)', dest:'首爾', airline:'酷航', days:5,
+    prices:[{d:'05/10',p:13500},{d:'05/17',p:12800},{d:'05/24',p:14200},{d:'05/31',p:12500}] },
+  { code:'SQ-SIN-4D', name:'旅天下新加坡旅遊計劃票4日', dest:'新加坡', airline:'新加坡航空', days:4,
+    prices:[{d:'05/15',p:18900},{d:'05/22',p:17500},{d:'05/29',p:19800}] },
+]
+
+const LOGS = Array.from({length:15}, (_,i) => {
+  const d = new Date(); d.setDate(d.getDate() - Math.floor(i/3))
+  const kw = ['樂桃東京計畫旅遊票5日','GIT沖繩計畫旅遊票5日','首爾計畫旅遊票5D(酷航)'][i%3]
+  const status = i===0 ? 0 : Math.random()>.1 ? 1 : 2
+  return {
+    id: 100-i, run_date: d.toISOString().slice(0,10),
+    raw_table: `raw_travel_data_${d.toISOString().slice(0,10).replace(/-/g,'')}`,
+    keyword: kw, status, status_label:{0:'執行中',1:'成功',2:'失敗'}[status],
+    total_rows: status>=1?Math.floor(Math.random()*150+30):0,
+    token_used: status>=1?Math.floor(Math.random()*8000+1500):0,
+    created_at: d.toISOString().slice(0,19).replace('T',' '),
+    error_message: status===2?'HTTP 503 Service Unavailable':null,
+  }
+})
+
+// ── Vue App ─────────────────────────────────────────────────
+const App = {
+  template: `
+  <v-app>
+    <!-- 側邊導覽 -->
+    <v-navigation-drawer v-model="drawer" :rail="rail" permanent color="#1565C0">
+      <v-list-item prepend-icon="mdi-airplane" title="Travel System" nav class="py-4 text-white">
+        <template #append>
+          <v-btn :icon="rail?'mdi-chevron-right':'mdi-chevron-left'"
+                 variant="text" color="white" @click="rail=!rail"/>
+        </template>
+      </v-list-item>
+      <v-divider color="rgba(255,255,255,.2)"/>
+      <v-list density="compact" nav color="white">
+        <v-list-item v-for="n in nav" :key="n.id"
+          :prepend-icon="n.icon" :title="n.title"
+          :active="tab===n.id" active-color="white"
+          rounded="lg" class="text-white" @click="tab=n.id"/>
+      </v-list>
+    </v-navigation-drawer>
+
+    <!-- 頂部工具列 -->
+    <v-app-bar elevation="0" border="b">
+      <v-app-bar-title>
+        <span class="text-subtitle-1 font-weight-bold">{{ nav.find(n=>n.id===tab)?.title }}</span>
+      </v-app-bar-title>
+      <template #append>
+        <v-chip color="success" size="small" class="mr-3" prepend-icon="mdi-circle">系統運行中</v-chip>
+      </template>
+    </v-app-bar>
+
+    <v-main>
+      <v-container fluid class="pa-6">
+
+        <!-- ════ 監控面板 ════ -->
+        <template v-if="tab==='dashboard'">
+          <!-- 統計卡片 -->
+          <v-row class="mb-4">
+            <v-col v-for="c in statsCards" :key="c.label" cols="12" sm="6" lg="3">
+              <v-card :color="c.color" variant="tonal">
+                <v-card-text>
+                  <div class="d-flex align-center justify-space-between">
+                    <div>
+                      <div class="text-caption text-medium-emphasis mb-1">{{c.label}}</div>
+                      <div class="text-h4 font-weight-bold">{{c.value}}</div>
+                    </div>
+                    <v-icon :color="c.color" size="40">{{c.icon}}</v-icon>
+                  </div>
+                </v-card-text>
+              </v-card>
+            </v-col>
+          </v-row>
+
+          <!-- 14天日曆 -->
+          <v-card class="mb-6">
+            <v-card-title class="pa-4 d-flex align-center">
+              <v-icon class="mr-2" color="primary">mdi-calendar-check</v-icon>
+              近 14 天爬蟲暫存表狀態
+            </v-card-title>
+            <v-divider/>
+            <v-card-text>
+              <div class="crawler-grid">
+                <div v-for="day in calendar" :key="day.date" class="crawler-cell">
+                  <div class="cell-inner" :class="cellCls(day.status)"
+                      :title="day.date+'\\n狀態：'+day.status_label+'\\n爬取：'+day.total_rows+'筆'">
+                    <span class="date-lbl">{{fmtDay(day.date)}}</span>
+                    <span class="row-lbl">{{day.total_rows||''}}</span>
+                  </div>
+                </div>
+              </div>
+              <div style="display:flex;gap:16px;margin-top:12px;flex-wrap:wrap">
+                <div v-for="l in legend" :key="l.lbl" style="display:flex;align-items:center;gap:4px">
+                  <span class="leg-dot" :class="l.cls"></span>
+                  <span style="font-size:12px">{{l.lbl}}</span>
+                </div>
+              </div>
+            </v-card-text>
+          </v-card>
+
+          <!-- Token 折線圖 -->
+          <v-card>
+            <v-card-title class="pa-4 d-flex align-center">
+              <v-icon class="mr-2" color="secondary">mdi-chart-line</v-icon>
+              近 30 天 Gemini Token 消耗
+            </v-card-title>
+            <v-divider/>
+            <v-card-text>
+              <svg class="token-svg" viewBox="0 0 800 140" preserveAspectRatio="none">
+                <line v-for="i in 4" :key="i" x1="0" :y1="i*28" x2="800" :y2="i*28"
+                      stroke="#e0e0e0" stroke-width="1"/>
+                <polygon :points="tokenArea" fill="rgba(2,136,209,.10)"/>
+                <polyline :points="tokenLine" fill="none" stroke="#0288D1"
+                          stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+                <circle v-for="(p,i) in tokenPts" :key="i" :cx="p.x" :cy="p.y"
+                        r="3.5" fill="#0288D1" stroke="white" stroke-width="1.5"/>
+              </svg>
+              <div class="token-x">
+                <span v-for="(d,i) in tokenAxisX" :key="i" style="font-size:11px;color:#888">{{d}}</span>
+              </div>
+            </v-card-text>
+          </v-card>
+        </template>
+
+        <!-- ════ 商品管理 ════ -->
+        <template v-if="tab==='products'">
+          <v-card class="mb-4">
+            <v-card-text>
+              <v-row align="center" dense>
+                <v-col cols="12" md="5">
+                  <v-text-field v-model="search" label="搜尋商品名稱 / 目的地"
+                    prepend-inner-icon="mdi-magnify" variant="outlined"
+                    density="compact" clearable hide-details/>
+                </v-col>
+                <v-col cols="12" md="3">
+                  <v-select v-model="destFilter" label="目的地篩選"
+                    :items="destOptions" variant="outlined" density="compact" hide-details clearable/>
+                </v-col>
+              </v-row>
+            </v-card-text>
+          </v-card>
+
+          <v-card>
+            <v-card-title class="pa-4 d-flex align-center">
+              <v-icon class="mr-2" color="primary">mdi-package-variant</v-icon>
+              商品列表
+              <v-chip class="ml-2" size="small" color="primary" variant="tonal">
+                {{filteredProducts.length}} 筆
+              </v-chip>
+            </v-card-title>
+            <v-divider/>
+            <v-table hover>
+              <thead>
+                <tr>
+                  <th>商品名稱</th><th>目的地</th><th>航空</th>
+                  <th>最低報價</th><th>近期出發日期 & 報價</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="p in filteredProducts" :key="p.code"
+                    style="cursor:pointer" @click="openProd(p)">
+                  <td>
+                    <div class="font-weight-medium">{{p.name}}</div>
+                    <div style="font-size:11px;color:#888">{{p.code}}</div>
+                  </td>
+                  <td>
+                    <v-chip size="x-small" color="accent" variant="tonal">{{p.dest}}</v-chip>
+                    <span style="font-size:11px;margin-left:4px">{{p.days}}天</span>
+                  </td>
+                  <td style="font-size:13px">{{p.airline}}</td>
+                  <td>
+                    <span style="color:#2E7D32;font-weight:700">
+                      NT$ {{Math.min(...p.prices.map(x=>x.p)).toLocaleString()}}
+                    </span>
+                  </td>
+                  <td>
+                    <span v-for="pr in p.prices.slice(0,4)" :key="pr.d"
+                          class="price-badge"
+                          :class="prBadge(pr.p, Math.min(...p.prices.map(x=>x.p)))">
+                      {{pr.d}} ・ {{pr.p.toLocaleString()}}
+                    </span>
+                    <span v-if="p.prices.length>4" class="price-badge"
+                          style="background:#ECEFF1;color:#607D8B">
+                      +{{p.prices.length-4}}
+                    </span>
+                  </td>
+                </tr>
+              </tbody>
+            </v-table>
+          </v-card>
+
+          <!-- 商品詳情 Dialog -->
+          <v-dialog v-model="prodDialog" max-width="680" scrollable>
+            <v-card v-if="selProd">
+              <v-card-title class="d-flex align-center pa-4">
+                <v-icon class="mr-2" color="primary">mdi-information-outline</v-icon>
+                {{selProd.name}}
+                <v-spacer/>
+                <v-btn icon="mdi-close" variant="text" @click="prodDialog=false"/>
+              </v-card-title>
+              <v-divider/>
+              <v-card-text>
+                <v-row dense class="mb-3">
+                  <v-col cols="6"><div class="text-caption text-medium-emphasis">代碼</div>
+                    <b>{{selProd.code}}</b></v-col>
+                  <v-col cols="6"><div class="text-caption text-medium-emphasis">目的地</div>
+                    <b>{{selProd.dest}}</b></v-col>
+                  <v-col cols="6"><div class="text-caption text-medium-emphasis">航空</div>
+                    {{selProd.airline}}</v-col>
+                  <v-col cols="6"><div class="text-caption text-medium-emphasis">天數</div>
+                    {{selProd.days}} 天</v-col>
+                </v-row>
+                <div class="text-subtitle-2 mb-2">完整出發日期與報價</div>
+                <v-table density="compact">
+                  <thead><tr><th>出發日期</th><th>價格</th><th>剩餘座位</th></tr></thead>
+                  <tbody>
+                    <tr v-for="pr in selProd.prices" :key="pr.d">
+                      <td>2026/{{pr.d}}</td>
+                      <td style="color:#2E7D32;font-weight:700">NT$ {{pr.p.toLocaleString()}}</td>
+                      <td>{{Math.floor(Math.random()*20+1)}}</td>
+                    </tr>
+                  </tbody>
+                </v-table>
+              </v-card-text>
+            </v-card>
+          </v-dialog>
+        </template>
+
+        <!-- ════ 爬蟲日誌 ════ -->
+        <template v-if="tab==='logs'">
+          <v-card>
+            <v-card-title class="pa-4 d-flex align-center">
+              <v-icon class="mr-2" color="primary">mdi-text-box-outline</v-icon>
+              爬蟲執行日誌
+            </v-card-title>
+            <v-divider/>
+            <v-card-text class="pb-0">
+              <v-chip-group v-model="logFilter" mandatory>
+                <v-chip value="-1" filter>全部</v-chip>
+                <v-chip value="1" filter color="success">成功</v-chip>
+                <v-chip value="2" filter color="error">失敗</v-chip>
+                <v-chip value="0" filter color="warning">執行中</v-chip>
+              </v-chip-group>
+            </v-card-text>
+            <v-table hover density="compact">
+              <thead>
+                <tr>
+                  <th>執行日期</th><th>暫存表</th><th>關鍵字</th>
+                  <th>狀態</th><th>爬取筆數</th><th>Token</th><th>執行時間</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="l in filteredLogs" :key="l.id">
+                  <td>{{l.run_date}}</td>
+                  <td><code style="font-size:11px">{{l.raw_table}}</code></td>
+                  <td style="font-size:12px;max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
+                    <span :title="l.keyword">{{l.keyword}}</span>
+                  </td>
+                  <td>
+                    <v-chip :color="{'0':'warning','1':'success','2':'error'}[l.status]"
+                            size="x-small" variant="tonal">{{l.status_label}}</v-chip>
+                  </td>
+                  <td>{{l.total_rows.toLocaleString()}}</td>
+                  <td :style="l.token_used>5000?'color:#F57F17;font-weight:700':''">
+                    {{l.token_used.toLocaleString()}}
+                  </td>
+                  <td style="font-size:11px;color:#888">{{l.created_at}}</td>
+                </tr>
+              </tbody>
+            </v-table>
+          </v-card>
+        </template>
+
+      </v-container>
+    </v-main>
+  </v-app>
+  `,
+
+  setup() {
+    const drawer = ref(true), rail = ref(false), tab = ref('dashboard')
+    const nav = [
+      { id:'dashboard', title:'監控面板', icon:'mdi-view-dashboard' },
+      { id:'products',  title:'商品管理', icon:'mdi-package-variant' },
+      { id:'logs',      title:'爬蟲日誌', icon:'mdi-text-box-outline' },
+    ]
+
+    // Dashboard
+    const calendar = ref(genCalendar())
+    const tokenData = ref(genTokenTrend())
+    const statsCards = [
+      { label:'上架商品數',   value:7,       icon:'mdi-package-variant-closed', color:'primary'  },
+      { label:'有效出發日期', value:28,      icon:'mdi-calendar-month',         color:'secondary' },
+      { label:'今日爬取筆數', value:182,     icon:'mdi-spider-web',             color:'success'  },
+      { label:'今日 Token',   value:'9,840', icon:'mdi-lightning-bolt',         color:'warning'  },
+    ]
+    const legend = [
+      {cls:'cell-ok',  lbl:'成功'},
+      {cls:'cell-err', lbl:'失敗'},
+      {cls:'cell-run', lbl:'執行中'},
+      {cls:'cell-nil', lbl:'未執行'},
+    ]
+    const cellCls = s => ({'cell-ok':s===1,'cell-err':s===2,'cell-run':s===0,'cell-nil':s===-1})
+    const fmtDay  = d => { const x=new Date(d); return `${x.getMonth()+1}/${x.getDate()}` }
+
+    const SVG_W=800, SVG_H=130, PAD=10
+    const tokenPts = computed(() => {
+      const max = Math.max(...tokenData.value.map(d=>d.token_used),1)
+      const n = tokenData.value.length
+      return tokenData.value.map((d,i)=>({
+        x: PAD+(i/(n-1||1))*(SVG_W-PAD*2),
+        y: SVG_H-PAD-(d.token_used/max)*(SVG_H-PAD*2)
+      }))
+    })
+    const tokenLine = computed(()=>tokenPts.value.map(p=>`${p.x},${p.y}`).join(' '))
+    const tokenArea = computed(()=>{
+      const pts=tokenPts.value; if(!pts.length) return ''
+      return [...pts.map(p=>`${p.x},${p.y}`),
+              `${pts[pts.length-1].x},${SVG_H}`,`${pts[0].x},${SVG_H}`].join(' ')
+    })
+    const tokenAxisX = computed(()=>{
+      const t=tokenData.value, step=Math.max(1,Math.floor(t.length/6))
+      return t.filter((_,i)=>i%step===0||i===t.length-1).map(d=>d.date.slice(5))
+    })
+
+    // Products
+    const search = ref(''), destFilter = ref(''), prodDialog = ref(false), selProd = ref(null)
+    const destOptions = computed(()=>[...new Set(PRODUCTS.map(p=>p.dest))])
+    const filteredProducts = computed(()=>PRODUCTS.filter(p=>{
+      const s=search.value.toLowerCase()
+      const matchSearch=!s||(p.name.toLowerCase().includes(s)||p.dest.toLowerCase().includes(s))
+      const matchDest=!destFilter.value||p.dest===destFilter.value
+      return matchSearch && matchDest
+    }))
+    const prBadge=(price,min)=>{
+      const r=price/min
+      return r<=1.05?'badge-low':r<=1.15?'badge-mid':'badge-high'
+    }
+    const openProd=p=>{selProd.value=p;prodDialog.value=true}
+
+    // Logs
+    const logFilter = ref('-1')
+    const filteredLogs = computed(()=>
+      logFilter.value==='-1' ? LOGS : LOGS.filter(l=>String(l.status)===logFilter.value)
+    )
+
+    return {
+      drawer,rail,tab,nav,calendar,tokenData,statsCards,legend,
+      cellCls,fmtDay,tokenPts,tokenLine,tokenArea,tokenAxisX,
+      search,destFilter,prodDialog,selProd,destOptions,filteredProducts,prBadge,openProd,
+      logFilter,filteredLogs
+    }
+  }
+}
+
+const vuetify = createVuetify({
+  theme: {
+    defaultTheme:'light',
+    themes:{light:{colors:{
+      primary:'#1565C0',secondary:'#0288D1',accent:'#00ACC1',
+      success:'#2E7D32',warning:'#F57F17',error:'#C62828',
+    }}},
+  },
+  defaults:{
+    VBtn:{variant:'flat',rounded:'lg'},
+    VCard:{rounded:'lg',elevation:1},
+  }
+})
+
+createApp(App).use(vuetify).mount('#app')
+</script>
+</body>
+</html>
